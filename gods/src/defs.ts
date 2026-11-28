@@ -29,6 +29,14 @@ export const BABEL = {
   maxLevel: 11111,
   chests: 10
 }
+/** THE MINER'S SHOP: machines bought with Nightswarm gold, kept forever (must match server/src/babel.ts TOOLS) */
+export const TOOLS: { name: string; cost: number; mult: number; model?: string; icon?: string; desc: string }[] = [
+  { name: 'Bare Hands', cost: 0, mult: 1, desc: 'your Armory weapon' },
+  { name: 'Pickaxe', cost: 100_000, mult: 1.5, model: 'models/tool_pickaxe.glb', icon: 'images/icon_pickaxe.png', desc: 'a real miner\'s pick — ×1.5 mining' },
+  { name: 'Electric Drill', cost: 500_000, mult: 2.5, model: 'models/tool_drill.glb', icon: 'images/icon_drill.png', desc: 'bores through gold rock — ×2.5 mining' },
+  { name: 'Dynamite', cost: 1_000_000, mult: 4, model: 'models/tool_dynamite.glb', icon: 'images/icon_dynamite.png', desc: 'blast the veins open — ×4 mining' },
+  { name: 'Excavator', cost: 10_000_000, mult: 8, icon: 'images/icon_excavator.png', desc: 'your own digging machine at your side — ×8 mining' }
+]
 /** GOLD RUSH: every 10 hits in a row add ×0.25 (up to ×3); a pause of 1.6 s breaks it */
 export const COMBO = { step: 10, add: 0.25, max: 3, window: 1.6 }
 /** a golden nugget: 4 % of hits pay ×10 */

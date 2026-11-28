@@ -68,6 +68,18 @@ async function main() {
   assert(after.era === 2 && after.tower.total === 0 && after.judgment === 0 && after.lastEra?.top === 'Alice', 'the rubble settles → ERA 2 starts from floor 0')
   assert(!(await babelTreasure(db, A, now + BABEL.judgmentSec * 1000 + 2000)).ok, 'no treasure outside a Judgment')
 
+  console.log('babel: miner\'s shop')
+  const { buyTool, TOOLS } = await import('../src/babel')
+  const C = '0x' + 'c3'.repeat(20)
+  await getOrCreate(db, C, 'Cara', false)
+  await db.query('UPDATE players SET bank = 150000 WHERE address = $1', [C])
+  assert(!(await buyTool(db, C, 2)).ok, 'cannot afford the Electric Drill')
+  assert((await buyTool(db, C, 1)).ok, 'bought the Pickaxe')
+  const pc = (await db.query('SELECT bank, babel_tool, armory, best_level FROM players WHERE address = $1', [C])).rows[0]
+  assert(Number(pc.bank) === 50000 && Number(pc.babel_tool) === 1, `gold paid, machine kept (${pc.bank}, ${pc.babel_tool})`)
+  assert(!(await buyTool(db, C, 1)).ok, 'cannot buy the same machine twice')
+  assert(kitOf(pc).rate === 1 * TOOLS[1].mult, 'mining speed = weapon × machine')
+
   console.log('babel: routes')
   const app = createApp(db, devAuth)
   const server = app.listen(0)

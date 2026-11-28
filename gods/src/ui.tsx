@@ -1,7 +1,7 @@
 import ReactEcs, { ReactEcsRenderer, UiEntity, Label, Button } from '@dcl/sdk/react-ecs'
 import { Color4 } from '@dcl/sdk/math'
-import { G, weapon, bagDef, hunting, toggleAuto } from './game'
-import { BABEL, BAGS, TOWERS, RANKS, COMBO, comboMult, fmt, mineRate } from './defs'
+import { G, weapon, bagDef, hunting, buy } from './game'
+import { BABEL, BAGS, TOWERS, TOOLS, RANKS, COMBO, comboMult, fmt, mineRate } from './defs'
 import { goCastle } from './world'
 
 const C = (hex: string, a = 1) => Color4.fromHexString(hex + Math.round(Math.max(0, Math.min(1, a)) * 255).toString(16).padStart(2, '0'))
@@ -46,16 +46,13 @@ function Hud() {
       <UiEntity uiTransform={{ width: '100%', flexDirection: 'column', padding: { left: 14, right: 14, top: 10, bottom: 12 } }} uiBackground={FRAME}>
         <Label value="<b>LAND OF THE GODS</b>" fontSize={17} color={GOLD} uiTransform={{ height: 22 }} textAlign="middle-left" />
         <Label value={G.status} fontSize={10} color={G.online ? C('#9FE8B0') : DIM} uiTransform={{ height: 14 }} textAlign="middle-left" />
-        <Row k="PICKAXE" v={`<b>${w.name}</b>  ·  ${mineRate(G.kit.armory)} BTC/s`} c={C(w.color)} />
+        <Row k="WEAPON" v={`<b>${w.name}</b>`} c={C(w.color)} />
+        <Row k="MACHINE" v={`<b>${TOOLS[G.kit.tool ?? 0].name}</b>  ×${TOOLS[G.kit.tool ?? 0].mult}  ·  ${(G.kit.rate || mineRate(G.kit.armory)).toFixed(1)} BTC/s`} c={C('#FFB84A')} />
         <Row k="NIGHTSWARM LEVEL" v={`<b>${G.kit.level.toLocaleString()}</b>`} />
         <Row k="BAG" v={`<b>${b.name}</b>`} c={C(b.color)} />
         <Bar frac={G.bag / G.kit.cap} color={G.bag >= G.kit.cap ? '#FF8A4A' : '#FFC23A'} h={14} mt={2} />
         <Label value={`BTC ${fmt(G.bag)} / ${fmt(G.kit.cap)}${G.bag >= G.kit.cap ? '  ·  FULL — go to the tower' : ''}`} fontSize={11} color={WHITE} uiTransform={{ height: 16 }} textAlign="middle-left" />
         {next ? <Label value={`next bag: ${next.name} at Lv ${next.lv.toLocaleString()} (level up in Nightswarm)`} fontSize={9} color={DIM} uiTransform={{ height: 13 }} textAlign="middle-left" /> : null}
-        <UiEntity uiTransform={{ width: '100%', height: 26, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', margin: { top: 4, bottom: 2 } }}>
-          <Label value="AUTO MINE" fontSize={12} color={DIM} textAlign="middle-left" uiTransform={{ height: 18 }} />
-          <Button value={G.auto ? 'ON  (E)' : 'OFF  (E)'} fontSize={12} color={WHITE} uiTransform={{ width: 96, height: 24 }} uiBackground={BTN(C(G.auto ? '#2E9A4A' : '#5A4A6A'))} onMouseDown={() => toggleAuto()} />
-        </UiEntity>
         <Row k="MASON RANK" v={`<b>${RANKS[G.kit.rank].name}</b>${G.kit.rankBonus > 0 ? `  +${Math.round(G.kit.rankBonus * 100)}%` : ''}`} c={C('#FFD86A')} />
         {RANKS[G.kit.rank + 1] ? (
           <Bar frac={(G.me.total - RANKS[G.kit.rank].at) / (RANKS[G.kit.rank + 1].at - RANKS[G.kit.rank].at)} color="#FFD86A" h={5} mt={1} />
@@ -63,7 +60,6 @@ function Hud() {
         {RANKS[G.kit.rank + 1] ? (
           <Label value={`next: ${RANKS[G.kit.rank + 1].name} at ${fmt(RANKS[G.kit.rank + 1].at)} BTC offered (+${Math.round(RANKS[G.kit.rank + 1].bonus * 100)}%)`} fontSize={9} color={DIM} uiTransform={{ height: 13 }} textAlign="middle-left" />
         ) : null}
-        <Row k="GOLD BANK" v={`<b>${fmt(G.bank)}</b>`} c={GOLD} />
         <Row k="YOUR OFFERINGS" v={`BTC ${fmt(G.me.total)}  ·  ${G.me.trips} trips`} />
         <UiEntity uiTransform={{ width: '100%', height: 1, margin: { top: 6, bottom: 6 } }} uiBackground={{ color: C('#FFFFFF', 0.15) }} />
         <Row k="THE GOD'S PATIENCE" v={safe ? 'SAFE (arrival)' : G.mining ? 'mining…' : G.hauling ? 'hauling…' : `${left.toFixed(0)}s`} c={safe ? C('#9FE8B0') : hunt > 0 ? RED : WHITE} />
@@ -151,10 +147,79 @@ function Combo() {
   )
 }
 
+/** top right, like in WOW Nightswarm: your gold */
+function GoldHud() {
+  return (
+    <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 22, right: 14 }, width: 250, height: 92, flexDirection: 'row', alignItems: 'center', padding: { left: 12, right: 12 } }} uiBackground={IMG('images/gold_panel.png')}>
+      <UiEntity uiTransform={{ width: 56, height: 56, flexShrink: 0 }} uiBackground={IMG('images/coin.png')} />
+      <UiEntity uiTransform={{ flexDirection: 'column', margin: { left: 10 }, flexGrow: 1 }}>
+        <Label value="<b>GOLD</b>" fontSize={11} color={C('#E8C670')} uiTransform={{ height: 14 }} textAlign="middle-left" />
+        <Label value={G.online ? `<b>${Math.floor(G.bank).toLocaleString()}</b>` : '<b>···</b>'} fontSize={27} color={GOLD} uiTransform={{ height: 34 }} textAlign="middle-left" />
+        <Label value={G.online ? (G.guest ? '● guest — not saved' : '● shared with WOW Nightswarm') : '● loading your gold…'} fontSize={10} color={G.online && !G.guest ? C('#3DFF8E') : C('#FFB347')} uiTransform={{ height: 14 }} textAlign="middle-left" />
+      </UiEntity>
+    </UiEntity>
+  )
+}
+
+/** bottom centre, when you stand at a vein: how to mine */
+function MineHint() {
+  if (!G.nearVein || G.mining || G.phase !== 'play' || G.rulesOpen || G.shopOpen || G.bag >= G.kit.cap) return null
+  return (
+    <UiEntity uiTransform={{ positionType: 'absolute', position: { bottom: 110 }, width: '100%', justifyContent: 'center' }}>
+      <UiEntity uiTransform={{ flexDirection: 'row', alignItems: 'center', padding: { left: 16, right: 16, top: 8, bottom: 8 } }} uiBackground={{ color: C('#000000', 0.55) }}>
+        <Label value="HOLD" fontSize={18} color={WHITE} uiTransform={{ height: 30 }} />
+        <UiEntity uiTransform={{ width: 150, height: 48, margin: { left: 10, right: 10 } }} uiBackground={IMG('images/key_space.png')} />
+        <Label value="or" fontSize={14} color={DIM} uiTransform={{ height: 30 }} />
+        <UiEntity uiTransform={{ width: 36, height: 48, margin: { left: 10, right: 10 } }} uiBackground={IMG('images/key_mouse.png')} />
+        <Label value="<b>TO MINE</b>" fontSize={18} color={GOLD} uiTransform={{ height: 30 }} />
+      </UiEntity>
+    </UiEntity>
+  )
+}
+
+/** THE MINER'S SHOP */
+function Shop() {
+  if (!G.shopOpen) return null
+  const own = G.kit.tool ?? 0
+  return (
+    <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 0, left: 0 }, width: '100%', height: '100%', justifyContent: 'center', alignItems: 'center' }}>
+      <UiEntity uiTransform={{ width: 760, flexDirection: 'column', alignItems: 'center', padding: { left: 24, right: 24, top: 18, bottom: 18 } }} uiBackground={MODAL}>
+        <Label value="<b>⛏ THE MINER'S SHOP ⛏</b>" fontSize={26} color={GOLD} uiTransform={{ height: 32 }} />
+        <Label value={`machines are paid with your WOW Nightswarm gold and kept forever · your gold: ${Math.floor(G.bank).toLocaleString()}`} fontSize={12} color={DIM} uiTransform={{ height: 18 }} />
+        <UiEntity uiTransform={{ width: '100%', flexDirection: 'row', justifyContent: 'space-between', margin: { top: 12 } }}>
+          {TOOLS.slice(1).map((t, j) => {
+            const i = j + 1
+            const owned = own >= i
+            const can = !owned && G.bank >= t.cost
+            return (
+              <UiEntity key={`tool${i}`} uiTransform={{ width: 170, flexDirection: 'column', alignItems: 'center', padding: 8 }} uiBackground={FRAME}>
+                <UiEntity uiTransform={{ width: 120, height: 120 }} uiBackground={IMG(t.icon!)} />
+                <Label value={`<b>${t.name}</b>`} fontSize={16} color={WHITE} uiTransform={{ height: 22 }} />
+                <Label value={`<b>×${t.mult}</b> mining`} fontSize={14} color={C('#FFB84A')} uiTransform={{ height: 20 }} />
+                <Label value={t.desc} fontSize={10} color={DIM} textWrap="wrap" uiTransform={{ width: 150, height: 30 }} />
+                <Button
+                  value={owned ? (own === i ? 'EQUIPPED' : 'OWNED') : `${t.cost.toLocaleString()} gold`}
+                  fontSize={13}
+                  color={WHITE}
+                  uiTransform={{ width: 150, height: 34, margin: { top: 6 } }}
+                  uiBackground={BTN(C(owned ? '#2E7A4A' : can ? '#B88A20' : '#5A4A6A'))}
+                  onMouseDown={() => (owned ? undefined : buy(i))}
+                />
+              </UiEntity>
+            )
+          })}
+        </UiEntity>
+        <Label value={G.shopMsg || 'mining speed = your weapon × your machine · combo, nuggets and mason rank come on top'} fontSize={12} color={G.shopMsg.startsWith('✓') ? C('#3DFF8E') : WHITE} uiTransform={{ height: 20, margin: { top: 10 } }} />
+        <Button value="CLOSE  (E)" fontSize={14} color={WHITE} uiTransform={{ width: 160, height: 36, margin: { top: 8 } }} uiBackground={BTN(C('#5A4A6A'))} onMouseDown={() => (G.shopOpen = false)} />
+      </UiEntity>
+    </UiEntity>
+  )
+}
+
 /** right: the builders of Babel */
 function Builders() {
   return (
-    <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 175, right: 14 }, width: 220, flexDirection: 'column', padding: { left: 12, right: 12, top: 9, bottom: 10 } }} uiBackground={FRAME}>
+    <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 122, right: 14 }, width: 250, flexDirection: 'column', padding: { left: 12, right: 12, top: 9, bottom: 10 } }} uiBackground={FRAME}>
       <Label value={`<b>BUILDERS · ERA ${G.era}</b>`} fontSize={13} color={GOLD} uiTransform={{ height: 18 }} />
       {G.top.length ? (
         G.top.slice(0, 10).map((t, i) => (
@@ -179,7 +244,7 @@ function Center() {
       : G.bag >= G.kit.cap
         ? 'BAG FULL — walk onto the golden ring around the TOWER OF BABEL'
         : G.nearVein
-          ? G.mining ? (G.auto ? 'AUTO MINING…  (E to stop)' : '') : 'HOLD LEFT CLICK TO MINE  ·  E = AUTO MINE'
+          ? ''
           : G.bag > 0
             ? 'keep mining at a BTC vein, or offer your bag at the tower'
             : 'find a glowing BTC vein at the foot of the cliffs'
@@ -232,7 +297,7 @@ function Rules() {
         <Label value="a savage mountain of bitcoin, under the eyes of a god" fontSize={13} color={DIM} uiTransform={{ height: 20 }} />
         <UiEntity uiTransform={{ width: '100%', flexDirection: 'column', margin: { top: 12 } }}>
           {[
-            ['⛏', 'Hold LEFT CLICK at a glowing BTC vein to mine (or press E for AUTO MINE). Your WOW NIGHTSWARM weapon is your pickaxe.'],
+            ['⛏', 'Hold SPACE (or LEFT CLICK) at a glowing BTC vein to mine. Your WOW NIGHTSWARM weapon is your pickaxe — buy machines (×1.5 to ×8) at THE MINER\'S SHOP by the arrival.'],
             ['🎒', `Your bag follows your Nightswarm level: from the Tattered Sack (Lv 1) to the Bag of the Gods (Lv 11,111). You cannot level up here.`],
             ['🗼', 'Carry it to the TOWER OF BABEL and step on the golden ring. The tower rises, and the same BTC is paid into your Nightswarm gold bank.'],
             ['👁', 'Stop mining for 30 seconds and the god takes you: your bag is lost and you are thrown back to Nightswarm. (Hauling a half-full bag to the tower is honest work — it does not count.)'],
@@ -255,10 +320,13 @@ const Ui = () => (
   <UiEntity uiTransform={{ width: '100%', height: '100%', positionType: 'absolute' }}>
     <Center />
     <TowerGauge />
+    <GoldHud />
+    <MineHint />
     <Combo />
     <Hud />
     <Builders />
     <Devoured />
+    <Shop />
     <Rules />
   </UiEntity>
 )

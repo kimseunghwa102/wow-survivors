@@ -206,5 +206,29 @@
  "chest": {
   "tris": 1342,
   "kb": 205
+ },
+ "tool_pickaxe": {
+  "tris": 458,
+  "kb": 34
+ },
+ "tool_drill": {
+  "tris": 384,
+  "kb": 12
+ },
+ "tool_dynamite": {
+  "tris": 308,
+  "kb": 10
+ },
+ "tool_excavator": {
+  "tris": 364,
+  "kb": 13
+ },
+ "tool_excavator_arm": {
+  "tris": 284,
+  "kb": 14
+ },
+ "shop": {
+  "tris": 340,
+  "kb": 31
  }
 }

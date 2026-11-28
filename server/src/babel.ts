@@ -43,6 +43,15 @@ export const BAGS = [
   { lv: 200, name: 'Iron-Banded Pack' }, { lv: 400, name: 'Bronze Strongbox' }, { lv: 700, name: 'Silver Trove' }, { lv: 1111, name: 'Golden Hoard' },
   { lv: 2500, name: 'Dragonhide Vault' }, { lv: 5000, name: 'Celestial Coffer' }, { lv: 11111, name: 'Bag of the Gods' }
 ]
+/** THE MINER'S SHOP: mining machines bought with Nightswarm gold, kept forever (×mining speed). Must match gods/src/defs.ts TOOLS */
+export const TOOLS = [
+  { name: 'Bare Hands', cost: 0, mult: 1 },
+  { name: 'Pickaxe', cost: 100_000, mult: 1.5 },
+  { name: 'Electric Drill', cost: 500_000, mult: 2.5 },
+  { name: 'Dynamite', cost: 1_000_000, mult: 4 },
+  { name: 'Excavator', cost: 10_000_000, mult: 8 }
+]
+const toolOf = (t: any) => Math.max(0, Math.min(TOOLS.length - 1, Math.floor(n(t))))
 /** MASON RANK by lifetime ₿ offered: +mining speed. Must match gods/src/defs.ts RANKS */
 export const RANKS = [
   { at: 0, name: 'Apprentice', bonus: 0 },
@@ -120,6 +129,7 @@ CREATE TABLE IF NOT EXISTS babel_tower (
   total  BIGINT NOT NULL DEFAULT 0
 );
 ALTER TABLE babel_tower ADD COLUMN IF NOT EXISTS era INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE players ADD COLUMN IF NOT EXISTS babel_tool INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE babel_tower ADD COLUMN IF NOT EXISTS judgment_until TIMESTAMPTZ;
 CREATE TABLE IF NOT EXISTS babel_miners (
   address   TEXT PRIMARY KEY,
@@ -206,11 +216,28 @@ export async function babelState(db: Sql, now = Date.now(), address?: string) {
 }
 
 /** what this hunter brings from WOW Nightswarm (+ their mason rank) */
-export function kitOf(p: { armory?: number; best_level?: number } | null | undefined, lifetime = 0) {
+export function kitOf(p: { armory?: number; best_level?: number; babel_tool?: number } | null | undefined, lifetime = 0) {
   const armory = Math.max(0, Math.min(BABEL.mineRate.length - 1, Math.floor(n(p?.armory))))
   const level = clampLv(n(p?.best_level))
   const rank = rankOf(lifetime)
-  return { armory, rate: mineRate(armory), level, bag: bagTier(level), cap: bagCap(level), rank, rankBonus: RANKS[rank].bonus }
+  const tool = toolOf(p?.babel_tool)
+  /** rate = weapon × mining machine (rank bonus, combo and nuggets come on top) */
+  return { armory, tool, rate: mineRate(armory) * TOOLS[tool].mult, level, bag: bagTier(level), cap: bagCap(level), rank, rankBonus: RANKS[rank].bonus }
+}
+
+/** buy a mining machine from the Miner's Shop (any machine above the one you own) */
+export async function buyTool(db: Sql, address: string, tier: number) {
+  const t = Math.floor(n(tier))
+  if (t < 1 || t >= TOOLS.length) return { ok: false, error: 'unknown machine' }
+  const cost = TOOLS[t].cost
+  const p = (await db.query('SELECT bank, babel_tool FROM players WHERE address = $1', [address])).rows[0]
+  if (!p) return { ok: false, error: 'no profile' }
+  if (n(p.babel_tool) >= t) return { ok: false, error: 'you already own this (or better)' }
+  if (n(p.bank) < cost) return { ok: false, error: `not enough gold — ${TOOLS[t].name} costs ${cost.toLocaleString('en-US')}` }
+  // optimistic: only if nothing changed the bank in between
+  const up = await db.query('UPDATE players SET bank = $1, babel_tool = $2, updated_at = NOW() WHERE address = $3 AND bank = $4 AND babel_tool = $5', [n(p.bank) - cost, t, address, n(p.bank), n(p.babel_tool)])
+  if (!up.rowCount) return { ok: false, error: 'busy — try again' }
+  return { ok: true }
 }
 
 async function miner(db: Sql, address: string, name: string) {
@@ -263,7 +290,7 @@ async function judgment(db: Sql, era: number, now: number) {
 /** offer the bag to the tower: builds it and pays the same amount of gold into the Nightswarm bank */
 export async function babelDeposit(db: Sql, address: string, name: string, claimed: number, now = Date.now()) {
   const none = { accepted: 0, gold: 0, tierUp: false, floorUp: false, bonus: 0, smite: false }
-  const p = (await db.query('SELECT armory, best_level, is_guest FROM players WHERE address = $1', [address])).rows[0]
+  const p = (await db.query('SELECT armory, best_level, is_guest, babel_tool FROM players WHERE address = $1', [address])).rows[0]
   if (!p) return none
   const m = await miner(db, address, name)
   const since = m.since ? ms(m.since) : now
@@ -358,6 +385,17 @@ export function babelRoutes(app: Express, db: Sql, authed: Authed, getOrCreate: 
       const r = await babelDeposit(db, a.address, nm(req) || p.name, n(req.body?.amount))
       const m = (await db.query('SELECT * FROM babel_miners WHERE address = $1', [a.address])).rows[0]
       res.json({ ok: true, ...r, me: meOf(m), kit: kitOf(p, n(m?.total)), bank: await bankOf(a.address), ...(await babelState(db, Date.now(), a.address)) })
+    })
+  )
+  app.post(
+    '/api/babel/tool/buy',
+    authed(async (req, res, a) => {
+      if (a.guest) return res.status(403).json({ ok: false, error: 'connect a wallet to buy mining machines' })
+      await getOrCreate(db, a.address, nm(req), a.guest)
+      const r = await buyTool(db, a.address, n(req.body?.tier))
+      const p = (await db.query('SELECT * FROM players WHERE address = $1', [a.address])).rows[0]
+      const m = (await db.query('SELECT total FROM babel_miners WHERE address = $1', [a.address])).rows[0]
+      res.status(r.ok ? 200 : 400).json({ ...r, kit: kitOf(p, n(m?.total)), bank: n(p?.bank) })
     })
   )
   app.post(

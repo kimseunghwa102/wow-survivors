@@ -9,10 +9,10 @@ import { Vector3, Quaternion, Color4 } from '@dcl/sdk/math'
 import { MessageBus } from '@dcl/sdk/message-bus'
 import { getPlayer } from '@dcl/sdk/players'
 import { movePlayerTo } from '~system/RestrictedActions'
-import { ARMORY, BABEL, BAGS, TOWERS, Tower, towerOf, bagCap, bagTier, mineRate, fmt, RANKS, comboMult, COMBO, NUGGET } from './defs'
-import { enter, deposit, eaten, publicState, myState, treasure, pingServer, Kit, Me, BabelState } from './api'
+import { ARMORY, TOOLS, BABEL, BAGS, TOWERS, Tower, towerOf, bagCap, bagTier, mineRate, fmt, RANKS, comboMult, COMBO, NUGGET } from './defs'
+import { enter, deposit, buyTool, eaten, publicState, myState, treasure, pingServer, Kit, Me, BabelState } from './api'
 import { LAYOUT } from './layout'
-import { V, ent, text, setText, veins, setTower, godLook, hand, fist, NECK, Pool, fly, pulse, HIDE, goCastle, towerTopY, chests, showChests, takeChest, worldStep } from './world'
+import { V, ent, text, setText, veins, setShopHandler, setTower, godLook, hand, fist, NECK, Pool, fly, pulse, HIDE, goCastle, towerTopY, chests, showChests, takeChest, worldStep } from './world'
 import { play, musicLevel } from './sfx'
 
 // ───────────────────────── state ─────────────────────────
@@ -23,7 +23,7 @@ export const G = {
   online: false,
   guest: false,
   status: 'waking the save server…',
-  kit: { armory: 0, rate: 1, level: 1, bag: 0, cap: 30, rank: 0, rankBonus: 0 } as Kit,
+  kit: { armory: 0, tool: 0, rate: 1, level: 1, bag: 0, cap: 30, rank: 0, rankBonus: 0 } as Kit,
   me: { total: 0, trips: 0, eaten: 0, rank: 0 } as Me,
   bank: 0,
   bag: 0,
@@ -52,7 +52,9 @@ export const G = {
   bannerT: 0,
   feed: [] as { text: string; color: string; t: number }[],
   rulesOpen: true,
-  auto: false,
+  shopOpen: false,
+  shopMsg: '',
+  shopBusy: false,
   devourFlash: 0,
   lastGain: 0
 }
@@ -64,9 +66,27 @@ function feed(text: string, color = '#FFE9A8') {
   G.feed.unshift({ text, color, t: 9 })
   if (G.feed.length > 5) G.feed.pop()
 }
-export function toggleAuto() {
-  G.auto = !G.auto
-  banner(G.auto ? 'AUTO MINE ON — stand at a BTC vein (E to stop)' : 'AUTO MINE OFF', 2)
+export function buy(tier: number) {
+  if (G.shopBusy) return
+  if (!G.online || G.guest) {
+    G.shopMsg = 'log in with a wallet to buy machines'
+    return
+  }
+  G.shopBusy = true
+  G.shopMsg = 'buying…'
+  executeTask(async () => {
+    try {
+      const r = await buyTool(tier)
+      G.kit = r.kit
+      G.bank = r.bank
+      G.shopMsg = `✓ ${TOOLS[tier].name} is yours — ×${TOOLS[tier].mult} mining`
+      play('g_tierup')
+      banner(`⛏ ${TOOLS[tier].name.toUpperCase()} ACQUIRED ⛏  mining ×${TOOLS[tier].mult}`, 4)
+    } catch (e: any) {
+      G.shopMsg = String(e?.message ?? e).slice(0, 80)
+    }
+    G.shopBusy = false
+  })
 }
 export const weapon = () => ARMORY[Math.max(0, Math.min(ARMORY.length - 1, G.kit.armory))]
 export const bagDef = () => BAGS[G.kit.bag]
@@ -83,7 +103,7 @@ function bagPos() {
 
 // ───────────────────────── your gear (and everyone else's): bag on the back, weapon in hand ─────────────────────────
 type Rig = {
-  root: Entity; bag: Entity; wpn: Entity; label: Entity; pile: Entity[]; shown: number
+  root: Entity; bag: Entity; wpn: Entity; label: Entity; pile: Entity[]; shown: number; mach: Entity; arm: Entity; tool: number; held: string; tk: number
   bagT: number; wT: number; swing: number; fill: number; last: number; cap: number; b: number; m: boolean
 }
 /** AAPT_POSITION sits at the avatar's feet: everything is lifted to the body */
@@ -108,17 +128,28 @@ function makeRig(avatarId?: string): Rig {
   const wpn = ent(undefined, V(0.38, BODY_Y + 0.15, 0.34), Quaternion.fromEulerDegrees(-35, -20, 0), V(1, 1, 1), root)
   const label = text(V(0, BODY_Y + 1.45, 0), '', 1.1, '#FFD86A', { billboard: true, outline: '#2A1A00', parent: root })
   const pile = PILE.map((c) => ent('models/coin.glb', c.p, c.q, V(0, 0, 0), bag))
-  return { root, bag, wpn, label, pile, shown: 0, bagT: -1, wT: -1, swing: 0, fill: 0, last: 0, cap: 30, b: 0, m: false }
+  const mach = ent(undefined, V(1.35, 0, 0.35), undefined, V(0, 0, 0), root)
+  const arm = ent('models/tool_excavator_arm.glb', V(0.2, 0.55, 0.3), undefined, V(1, 1, 1), mach)
+  return { root, bag, wpn, label, pile, mach, arm, tool: -1, held: '', tk: 0, shown: 0, bagT: -1, wT: -1, swing: 0, fill: 0, last: 0, cap: 30, b: 0, m: false }
 }
-function drawRig(r: Rig, bagT: number, wT: number, b: number, cap: number, dt: number) {
+function drawRig(r: Rig, bagT: number, wT: number, b: number, cap: number, dt: number, tool = 0) {
+  if (tool !== r.tool) {
+    r.tool = tool
+    if (tool >= 4) {
+      GltfContainer.createOrReplace(r.mach, { src: 'models/tool_excavator.glb', visibleMeshesCollisionMask: 0, invisibleMeshesCollisionMask: 0 })
+      Transform.getMutable(r.mach).scale = V(1, 1, 1)
+    } else Transform.getMutable(r.mach).scale = V(0, 0, 0)
+  }
+  const heldSrc = tool >= 1 && tool <= 3 ? TOOLS[tool].model! : ARMORY[wT].model
+  if (heldSrc !== r.held) {
+    r.held = heldSrc
+    GltfContainer.createOrReplace(r.wpn, { src: heldSrc, visibleMeshesCollisionMask: 0, invisibleMeshesCollisionMask: 0 })
+  }
   if (bagT !== r.bagT) {
     r.bagT = bagT
     GltfContainer.createOrReplace(r.bag, { src: `models/bag_${String(bagT).padStart(2, '0')}.glb`, visibleMeshesCollisionMask: 0, invisibleMeshesCollisionMask: 0 })
   }
-  if (wT !== r.wT) {
-    r.wT = wT
-    GltfContainer.createOrReplace(r.wpn, { src: ARMORY[wT].model, visibleMeshesCollisionMask: 0, invisibleMeshesCollisionMask: 0 })
-  }
+  r.wT = wT
   const fill = cap > 0 ? Math.min(1, b / cap) : 0
   r.fill += (fill - r.fill) * Math.min(1, dt * 6)
   const s = 0.6 + 0.6 * r.fill
@@ -136,8 +167,9 @@ function drawRig(r: Rig, bagT: number, wT: number, b: number, cap: number, dt: n
   }
   r.shown = want
   if (r.swing > 0) r.swing = Math.max(0, r.swing - dt)
-  const gun = !!ARMORY[wT].gun
+  const gun = tool >= 1 && tool <= 3 ? false : !!ARMORY[wT].gun
   const k = r.swing / 0.22
+  if (tool >= 4) Transform.getMutable(r.arm).rotation = Quaternion.fromEulerDegrees(r.swing > 0 ? 25 - (1 - k) * 45 : -10, 0, 0)
   const wt = Transform.getMutable(r.wpn)
   wt.rotation = r.swing > 0 ? Quaternion.fromEulerDegrees(gun ? -4 : 10 + (1 - k) * 60, gun ? 0 : (1 - k) * 150 - 80, 0) : Quaternion.fromEulerDegrees(gun ? -4 : -35, gun ? 0 : -20, 0)
   setText(r.label, b > 0 ? `BTC ${fmt(b)}${b >= cap ? '  FULL' : ''}` : '')
@@ -328,7 +360,6 @@ function startDevour() {
   G.phaseT = 0
   G.mining = false
   const p = me()
-  InputModifier.createOrReplace(engine.PlayerEntity, { mode: InputModifier.Mode.Standard({ disableAll: true }) })
   play('g_grab')
   musicLevel(0.15)
   const yaw = (Math.atan2(NECK.x - p.x, NECK.z - p.z) * 180) / Math.PI
@@ -366,7 +397,6 @@ function devourStep(dt: number) {
     G.phase = 'banished'
     G.phaseT = 0
     G.idle = 0
-    InputModifier.deleteFrom(engine.PlayerEntity)
     Transform.getMutable(fist).position = HIDE
     goCastle()
   }
@@ -384,6 +414,7 @@ function banishedStep(dt: number) {
 
 // ───────────────────────── the loop ─────────────────────────
 let fullCd = 0
+let modState = 'none'
 let lastP: Vector3 | null = null
 let atkT = 0
 let sendT = 0
@@ -436,7 +467,7 @@ function step(dt: number) {
     const nv = nearestVein(p)
     const reach = w.range + 1.9
     G.nearVein = nv.i >= 0 && nv.d <= reach
-    const holding = (inputSystem.isPressed(InputAction.IA_POINTER) || G.auto) && !G.rulesOpen
+    const holding = (inputSystem.isPressed(InputAction.IA_POINTER) || inputSystem.isPressed(InputAction.IA_JUMP)) && !G.rulesOpen && !G.shopOpen
     G.mining = holding && G.nearVein && G.bag < G.kit.cap
     if (fullCd > 0) fullCd -= dt
     if (holding && G.nearVein && G.bag >= G.kit.cap && fullCd <= 0) {
@@ -451,7 +482,7 @@ function step(dt: number) {
       G.combo = G.comboT > 0 ? G.combo + 1 : 1
       G.comboT = Math.max(COMBO.window, cd + 0.6)
       const nugget = Math.random() < NUGGET.chance
-      const gain = mineRate(G.kit.armory) * (1 + G.kit.rankBonus) * comboMult(G.combo) * cd * (nugget ? NUGGET.mult : 1)
+      const gain = (G.kit.rate || mineRate(G.kit.armory)) * (1 + G.kit.rankBonus) * comboMult(G.combo) * cd * (nugget ? NUGGET.mult : 1)
       G.bag = Math.min(G.kit.cap, G.bag + gain)
       G.lastGain = gain
       G.idle = 0
@@ -487,7 +518,7 @@ function step(dt: number) {
     // ── offering ──
     if (G.onRing && G.bag >= 1 && !G.offering) void offer()
     // ── the god's patience ──
-    if (G.inSanctuary || G.rulesOpen || G.offering || G.judgment > 0) G.idle = Math.max(0, G.idle - dt * 4)
+    if (G.inSanctuary || G.rulesOpen || G.shopOpen || G.offering || G.judgment > 0) G.idle = Math.max(0, G.idle - dt * 4)
     else if (!G.mining && !G.hauling) G.idle += dt
     if (G.idle >= BABEL.warnSec && !gazed) {
       gazed = true
@@ -505,13 +536,13 @@ function step(dt: number) {
     if (G.idle >= BABEL.idleSec) startDevour()
   }
   godLook(p, dt, G.phase === 'play' ? hunting() : 1)
-  drawRig(mine, G.kit.bag, G.kit.armory, G.bag, G.kit.cap, dt)
+  drawRig(mine, G.kit.bag, G.kit.armory, G.bag, G.kit.cap, dt, G.kit.tool ?? 0)
 
   // ── presence ──
   sendT -= dt
   if (sendT <= 0 && G.id) {
     sendT = 0.5
-    bus.emit('gb', { id: G.id, n: G.name, b: Math.floor(G.bag), c: G.kit.cap, t: G.kit.bag, w: G.kit.armory, m: G.mining ? 1 : 0 })
+    bus.emit('gb', { id: G.id, n: G.name, b: Math.floor(G.bag), c: G.kit.cap, t: G.kit.bag, w: G.kit.armory, k: G.kit.tool ?? 0, m: G.mining ? 1 : 0 })
   }
   const now = Date.now()
   for (const [id, r] of others) {
@@ -521,12 +552,16 @@ function step(dt: number) {
       continue
     }
     if (r.m && r.swing <= 0) r.swing = 0.22 + Math.random() * 0.1
-    drawRig(r, r.bagT < 0 ? 0 : r.bagT, r.wT < 0 ? 0 : r.wT, r.b, r.cap, dt)
+    drawRig(r, r.bagT < 0 ? 0 : r.bagT, r.wT < 0 ? 0 : r.wT, r.b, r.cap, dt, r.tk)
   }
 }
 
 // ───────────────────────── setup ─────────────────────────
 export function setupGame() {
+  setShopHandler(() => {
+    G.shopOpen = true
+    G.shopMsg = ''
+  })
   sparks = new Pool('models/fx_spark.glb', 8)
   coins = new Pool('models/coin.glb', 30)
   for (let i = 0; i < 8; i++) floats.push(text(HIDE, '', 1.2, '#FFD86A', { billboard: true, outline: '#2A1A00' }))
@@ -552,6 +587,7 @@ export function setupGame() {
     r.bagT = Math.max(0, Math.min(BAGS.length - 1, Number(d.t) || 0))
     r.wT = Math.max(0, Math.min(ARMORY.length - 1, Number(d.w) || 0))
     r.m = !!d.m
+    r.tk = Math.max(0, Math.min(TOOLS.length - 1, Number(d.k) || 0))
   })
   bus.on('go', (d: any) => feed(`${String(d?.n ?? 'Hunter').slice(0, 20)} offered ${fmt(Number(d?.a) || 0)} BTC`, '#FFD86A'))
   bus.on('ge', (d: any) => feed(`${String(d?.n ?? 'Hunter').slice(0, 20)} was taken by the god`, '#FF7A6A'))
@@ -599,7 +635,15 @@ export function setupGame() {
       if (e || inputSystem.isTriggered(InputAction.IA_POINTER, PointerEventType.PET_DOWN)) G.rulesOpen = false
       return
     }
-    if (e) toggleAuto()
+    if (e && G.shopOpen) G.shopOpen = false
+    // near a vein SPACE mines instead of jumping
+    const want = G.phase === 'grab' ? 'all' : G.nearVein && G.phase === 'play' ? 'jump' : 'none'
+    if (want !== modState) {
+      modState = want
+      if (want === 'all') InputModifier.createOrReplace(engine.PlayerEntity, { mode: InputModifier.Mode.Standard({ disableAll: true }) })
+      else if (want === 'jump') InputModifier.createOrReplace(engine.PlayerEntity, { mode: InputModifier.Mode.Standard({ disableJump: true, disableDoubleJump: true, disableGliding: true }) })
+      else InputModifier.deleteFrom(engine.PlayerEntity)
+    }
   })
 }
 export { bagCap, bagTier }

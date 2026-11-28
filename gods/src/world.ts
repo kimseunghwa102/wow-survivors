@@ -46,6 +46,12 @@ function light(pos: Vector3, color: string, intensity: number, range: number) {
 }
 
 // ───────────────────────── the land ─────────────────────────
+/** the Miner's Shop stall (faces the arrival) */
+export const SHOP = { x: 25.0, z: 7.0, yaw: 90 }
+export let onShop: (() => void) | null = null
+export function setShopHandler(fn: () => void) {
+  onShop = fn
+}
 export const veins: { e: Entity; glow: Entity; x: number; y: number; z: number; sx: number; sz: number }[] = []
 
 export function buildWorld() {
@@ -88,10 +94,22 @@ export function buildWorld() {
   text(V(sx + 1.5, 6.2, sz + 3.5), 'WOW — LAND OF THE GODS', 4.2, '#FFE9A8', { billboard: true, outline: '#3A2400' })
   text(V(sx + 1.5, 5.2, sz + 3.5), 'mine bitcoin · raise the Tower of Babel · do not rest', 1.8, '#FFF6D8', { billboard: true, outline: '#2A1A00' })
   text(
-    V(sx + 4.4, 2.6, sz + 1.0),
+    V(sx - 2.0, 2.6, sz + 2.5),
     '<b>HOW IT WORKS</b>\nHold LEFT CLICK at a glowing BTC vein to mine.\nYour WOW NIGHTSWARM weapon is your pickaxe.\nYour Nightswarm level decides your bag.\nCarry it to the TOWER OF BABEL and offer it:\nthe tower rises and the BTC becomes gold.\n\n<color=#FF7A6A>Stop mining for 30 seconds\nand the god will take you.</color>',
     1.05, '#FFFFFF', { billboard: true, outline: '#000000' }
   )
+  // THE MINER'S SHOP by the arrival
+  const shop = ent(undefined, V(SHOP.x, 0, SHOP.z), yawQ(SHOP.yaw))
+  GltfContainer.create(shop, { src: 'models/shop.glb', visibleMeshesCollisionMask: PHYS | PTR, invisibleMeshesCollisionMask: 0 })
+  pointerEventsSystem.onPointerDown({ entity: shop, opts: { button: InputAction.IA_POINTER, hoverText: "THE MINER'S SHOP — buy mining machines", maxDistance: 10 } }, () => onShop && onShop())
+  text(V(SHOP.x, 3.6, SHOP.z), "⛏ THE MINER'S SHOP ⛏\n<size=60%>pickaxe · drill · dynamite · excavator</size>", 1.8, '#FFD86A', { billboard: true, outline: '#2A1A00' })
+  const tools = ['models/tool_pickaxe.glb', 'models/tool_drill.glb', 'models/tool_dynamite.glb']
+  for (let i = 0; i < 3; i++) {
+    const a = ((SHOP.yaw + 90) * Math.PI) / 180
+    const off = (i - 1) * 1.0
+    const t = ent(tools[i], V(SHOP.x + Math.sin(a) * off, 1.35, SHOP.z + Math.cos(a) * off), Quaternion.fromEulerDegrees(-60, SHOP.yaw + 180, 0))
+    Tween.setRotateContinuous(t, Quaternion.fromEulerDegrees(0, 1, 0), 30)
+  }
   setupTower()
   setupGod()
 }

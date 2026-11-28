@@ -77,6 +77,7 @@ r = L.STOREY_R[10] * 0.9
 check('crown', (tx, L.PODIUM_H + 110 * L.FLOOR_H, tz), 0, scale=(r, r, r))
 for (x, y, z) in L.CHESTS:
     check('chest', (x, y, z), (x * 37) % 360, tag=f'@{x},{z}')
+check('shop', (25.0, 0, 7.0), 90)
 print(f'checked {checked} meshes')
 if bad:
     print('OUT OF BOUNDS:')

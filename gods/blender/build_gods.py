@@ -1081,7 +1081,198 @@ def build_chest():
     finish('chest')
 
 
-PARTS = {'chest': build_chest, 'terrain': build_terrain, 'veins': build_veins, 'tower': build_tower, 'god': build_god, 'bags': build_bags, 'fx': build_fx}
+def build_tools():
+    """the Miner's Shop machines (held like the Armory weapons: grip at the origin, pointing +z) + the shop stall"""
+    print('tools')
+    wood = tex_cloth('handle_wood.jpg', '#7A4A24', seed=91, weave=6)
+
+    def tm():
+        M = scene()
+        M.add('wood', '#ffffff', rough=0.8, tex=wood, tile=0.4)
+        M.add('steel', '#B8C0C8', metal=1.0, rough=0.25)
+        M.add('dark', '#2A2A30', metal=0.6, rough=0.5)
+        M.add('gold', '#F2C14E', metal=1.0, rough=0.2, emit='#FFB020', strength=0.5)
+        M.add('yellow', '#F2B81E', metal=0.3, rough=0.45)
+        M.add('blue', '#5FD8FF', emit='#5FD8FF', strength=3)
+        M.add('red', '#C8281E', rough=0.6)
+        M.add('fuse', '#FFE08A', emit='#FF8A20', strength=6)
+        M.add('glass', '#9FD8FF', metal=0.2, rough=0.05, alpha=0.5)
+        return M
+
+    # 1. pickaxe
+    M = tm()
+    B = Builder(M)
+    B.cyl(0, 0, 0, 0.035, 1.0, 'wood', seg=8)  # along +y first; rotated below via rot()
+    B.emit('tmp')
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    M = tm()
+    B = Builder(M)
+    capsule(B, (0, 0, -0.12), (0, 0, 1.0), 0.035, 0.035, 'wood', seg=8, rings=1)
+    # the head: a curved double pick across x
+    pts = []
+    for k in range(9):
+        t = -1 + 2 * k / 8
+        pts.append((t * 0.42, 0.06 - 0.12 * t * t, 1.0))
+    for i in range(8):
+        capsule(B, pts[i], pts[i + 1], 0.05 - abs(i - 3.5) * 0.006, 0.05 - abs(i + 1 - 3.5) * 0.006, 'steel', seg=6, rings=1)
+    for sx in (-1, 1):
+        spire(B, sx * 0.44, pts[0][1] - 0.02, 1.0, 0.035, -0.12, 'gold', seed=3 + sx, seg=5, lean=(sx * 1.2, 0))
+    B.box(0, 0.04, 1.0, 0.1, 0.12, 0.1, 'dark')
+    B.emit('pick')
+    finish('tool_pickaxe')
+
+    # 2. electric drill
+    M = tm()
+    B = Builder(M)
+    B.box(0, -0.08, 0.02, 0.07, 0.2, 0.08, 'dark')                   # grip
+    B.box(0, 0.06, 0.18, 0.12, 0.13, 0.42, 'yellow')                # body
+    B.box(0, -0.2, 0.02, 0.12, 0.06, 0.14, 'dark')                  # battery
+    B.box(0, 0.12, 0.22, 0.125, 0.015, 0.2, 'blue')                 # LED strip
+    B.cyl(0, 0, 0, 0.05, 0.08, 'steel', seg=10)
+    # chuck + spiral bit along +z
+    capsule(B, (0, 0.06, 0.39), (0, 0.06, 0.47), 0.05, 0.04, 'steel', seg=10, rings=1)
+    # a straight fluted bit: a cone along +z with a spiral ridge
+    vs, fs = [], []
+    seg, rings = 10, 12
+    for k in range(rings + 1):
+        t = k / rings
+        for i in range(seg):
+            a = 2 * math.pi * i / seg
+            r = 0.032 * (1 - t) + 0.002
+            r *= 1 + 0.35 * max(0, math.cos(a * 2 - t * 18))
+            vs.append((math.cos(a) * r, 0.06 + math.sin(a) * r, 0.47 + t * 0.5))
+    for k in range(rings):
+        for i in range(seg):
+            a, b = k * seg + i, k * seg + (i + 1) % seg
+            fs.append([a, a + seg, b + seg, b])
+    B.faces(B.a('steel'), vs, fs, smooth=True)
+    B.emit('drill')
+    finish('tool_drill')
+
+    # 3. dynamite bundle
+    M = tm()
+    B = Builder(M)
+    for (x, y) in ((-0.045, 0), (0.045, 0), (0, 0.075)):
+        capsule(B, (x, y, -0.05), (x, y, 0.42), 0.04, 0.04, 'red', seg=10, rings=1)
+    for z in (0.06, 0.3):
+        B.box(0, 0.03, z, 0.19, 0.17, 0.035, 'dark')
+    capsule(B, (0, 0.04, 0.42), (0.02, 0.1, 0.52), 0.008, 0.008, 'dark', seg=4, rings=1)
+    blob(B, 0.02, 0.1, 0.53, 0.035, 0.035, 0.035, 'fuse', seed=1, rough=0.0, lon=8, lat=5)
+    B.emit('dyn')
+    finish('tool_dynamite')
+
+    # 4. excavator (a mini machine that follows you; origin = ground under its centre, faces +z)
+    M = tm()
+    B = Builder(M)
+    for sx in (-1, 1):
+        B.box(sx * 0.42, 0.14, 0, 0.22, 0.28, 1.1, 'dark')
+        for k in range(5):
+            B.cyl(sx * 0.42 - 0.12, 0.14, -0.4 + k * 0.2, 0.09, 0.02, 'steel', seg=8)
+    B.box(0, 0.4, -0.05, 0.8, 0.22, 0.9, 'yellow')
+    B.box(0, 0.7, -0.15, 0.62, 0.4, 0.6, 'yellow')
+    B.box(0.16, 0.78, 0.16, 0.28, 0.3, 0.02, 'glass')
+    B.box(0, 0.93, -0.15, 0.66, 0.04, 0.64, 'dark')
+    B.box(-0.22, 0.95, -0.38, 0.06, 0.25, 0.06, 'dark')  # exhaust
+    B.emit('exc')
+    finish('tool_excavator')
+    # its arm (pivot at the shoulder, digs forward along +z; TS swings it)
+    M = tm()
+    B = Builder(M)
+    capsule(B, (0, 0, 0), (0, 0.55, 0.7), 0.07, 0.06, 'yellow', seg=8, rings=1)
+    capsule(B, (0, 0.55, 0.7), (0, 0.05, 1.2), 0.06, 0.05, 'yellow', seg=8, rings=1)
+    B.box(0, -0.02, 1.25, 0.32, 0.18, 0.22, 'steel', pitch=30)
+    for k in range(4):
+        spire(B, -0.12 + k * 0.08, -0.12, 1.33, 0.025, -0.08, 'steel', seed=k, seg=4)
+    B.emit('arm')
+    finish('tool_excavator_arm')
+
+    # the shop stall (origin = floor centre, counter faces -z)
+    M = scene()
+    M.add('wood', '#ffffff', rough=0.8, tex=wood, tile=0.8)
+    M.add('stripe', '#ffffff', tex=save('awning.png', np.dstack([np.where(((np.mgrid[0:64, 0:256][1] // 32) % 2)[..., None] == 0, hexc('#C8281E'), hexc('#F2D9A0')), np.ones((64, 256, 1))])), tile=None)
+    M.add('gold', '#F2C14E', metal=1.0, rough=0.2, emit='#FFB020', strength=0.6)
+    M.add('lamp', '#FFE7A0', emit='#FFC860', strength=5)
+    B = Builder(M)
+    B.box(0, 0.5, -0.35, 3.6, 1.0, 0.7, 'wood')
+    B.box(0, 1.03, -0.35, 3.7, 0.06, 0.8, 'gold')
+    for x in (-1.75, 1.75):
+        B.box(x, 1.4, -0.65, 0.12, 2.8, 0.12, 'wood')
+        B.box(x, 1.4, 0.65, 0.12, 2.8, 0.12, 'wood')
+    B.box(0, 1.6, 0.68, 3.6, 3.2, 0.1, 'wood')  # back wall
+    # striped awning sloping forward
+    B.quad((-1.9, 2.75, -1.2), (1.9, 2.75, -1.2), (1.9, 3.05, 0.75), (-1.9, 3.05, 0.75), 'stripe', uv=((0, 0), (8, 0), (8, 1), (0, 1)))
+    B.quad((1.9, 2.75, -1.2), (-1.9, 2.75, -1.2), (-1.9, 3.05, 0.75), (1.9, 3.05, 0.75), 'stripe', uv=((0, 0), (8, 0), (8, 1), (0, 1)))
+    for x in (-1.2, 0, 1.2):
+        blob(B, x, 2.55, -0.9, 0.12, 0.12, 0.12, 'lamp', seed=2, rough=0, lon=8, lat=5)
+    B.box(0, 2.05, 0.6, 3.2, 0.06, 0.25, 'wood')  # tool shelf
+    B.emit('shop')
+    finish('shop')
+
+
+def render_icons():
+    """256 px transparent icons of the four machines for the shop UI"""
+    from mathutils import Vector
+    out = os.path.join(GODS, 'images')
+    for name, eye, look in (('tool_pickaxe', (0.9, 0.9, 1.4), (0, 0, 0.6)), ('tool_drill', (0.7, 0.4, 0.9), (0, 0.03, 0.35)),
+                            ('tool_dynamite', (0.5, 0.35, 0.6), (0, 0.03, 0.22)), ('tool_excavator', (2.0, 1.4, 1.8), (0, 0.5, 0.1))):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        sc = bpy.context.scene
+        bpy.ops.import_scene.gltf(filepath=os.path.join(C.MODELS, name + '.glb'))
+        if name == 'tool_excavator':
+            bpy.ops.import_scene.gltf(filepath=os.path.join(C.MODELS, 'tool_excavator_arm.glb'))
+            for o in bpy.data.objects:
+                if o.name.startswith('arm'):
+                    o.location = C.to_b((0.2, 0.55, 0.3))
+        w = bpy.data.worlds.new('w')
+        sc.world = w
+        w.use_nodes = True
+        w.node_tree.nodes['Background'].inputs['Strength'].default_value = 1.2
+        sun = bpy.data.objects.new('sun', bpy.data.lights.new('sun', 'SUN'))
+        sun.data.energy = 4
+        sc.collection.objects.link(sun)
+        sun.rotation_euler = (0.8, 0.2, 0.6)
+        cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam'))
+        cam.data.type = 'ORTHO'
+        sc.collection.objects.link(cam)
+        sc.camera = cam
+        pts = [o.matrix_world @ v.co for o in bpy.data.objects if o.type == 'MESH' for v in o.data.vertices]
+        lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
+        hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+        ctr = (lo + hi) / 2
+        d = (Vector(C.to_b(eye)) - Vector(C.to_b(look))).normalized()
+        cam.location = ctr + d * 10
+        cam.rotation_euler = (-d).to_track_quat('-Z', 'Y').to_euler()
+        cam.data.ortho_scale = (hi - lo).length * 0.95
+        sc.render.engine = 'CYCLES'
+        sc.cycles.samples = 16
+        sc.render.film_transparent = True
+        sc.render.resolution_x = sc.render.resolution_y = 256
+        sc.render.filepath = os.path.join(out, f'icon_{name[5:]}.png')
+        bpy.ops.render.render(write_still=True)
+
+
+def make_key_icon():
+    """a SPACE keycap for the 'hold to mine' hint"""
+    w, h = 300, 96
+    im = Image.new('RGBA', (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle([4, 10, w - 4, h - 2], 16, fill=(30, 24, 40, 255))
+    d.rounded_rectangle([4, 4, w - 4, h - 12], 16, fill=(250, 236, 200, 255), outline=(255, 200, 80, 255), width=4)
+    f = ImageFont.truetype(FONT, 40)
+    bb = d.textbbox((0, 0), 'SPACE', font=f)
+    d.text(((w - (bb[2] - bb[0])) / 2 - bb[0], (h - 12 - (bb[3] - bb[1])) / 2 - bb[1]), 'SPACE', font=f, fill=(60, 40, 10, 255))
+    im.save(os.path.join(GODS, 'images', 'key_space.png'))
+    # a mouse with the left button lit
+    im = Image.new('RGBA', (96, 128), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle([8, 8, 88, 120], 40, fill=(250, 236, 200, 255), outline=(255, 200, 80, 255), width=4)
+    d.pieslice([8, 8, 88, 96], 180, 270, fill=(255, 176, 32, 255))
+    d.line([48, 10, 48, 60], fill=(60, 40, 10, 255), width=4)
+    d.line([10, 60, 86, 60], fill=(60, 40, 10, 255), width=4)
+    im.save(os.path.join(GODS, 'images', 'key_mouse.png'))
+
+
+PARTS = {'tools': build_tools, 'icons': render_icons, 'keys': make_key_icon, 'chest': build_chest, 'terrain': build_terrain, 'veins': build_veins, 'tower': build_tower, 'god': build_god, 'bags': build_bags, 'fx': build_fx}
 
 if __name__ == '__main__':
     want = sys.argv[1:] or list(PARTS)
