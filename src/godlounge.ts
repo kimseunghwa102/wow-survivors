@@ -26,8 +26,8 @@ const GATE = V(32, LY, 23.6)
 /** the Sanctuary gate to WOW - LAND OF THE GODS (replaces the old reaper rift) */
 const LAND_GATE = V(6.4, 0, 14.4)
 const WELL_R = 1.4
-/** the Land of the Gods estate (-29,130). The gate opens by itself at 11/29 00:00 KST (set OPEN_AT = 0 to open now) */
-const OPEN_AT = Date.UTC(2026, 10, 28, 15, 0, 0)
+/** the Land of the Gods estate (-29,130) — OPEN (every gate lets you in; set OPEN_AT to a future time to seal them again) */
+const OPEN_AT = 0
 export const landOfGodsOpen = () => Date.now() >= OPEN_AT
 const LAND = { x: -29, y: 130 }
 /** the creator may walk in to look after the lounge */
@@ -78,14 +78,14 @@ export function buildGodLounge() {
   spin('models/god_portal_fx.glb', V(GATE.x, LY + 0.9 + 4.7, GATE.z), V(0, 0, 1), 18)
   text(V(GATE.x, LY + 14.9, GATE.z - 0.6), 'WOW - LAND OF THE GODS', 6, '#FFE9A8', { rot: FACE.south, outline: '#3A2400' })
   text(V(GATE.x, LY + 14.0, GATE.z - 0.6), landOfGodsOpen() ? '-29,130  ·  mine bitcoin under the eyes of a god · raise the Tower of Babel' : 'OPENS 11/29  ·  -29,130  ·  mine bitcoin under the eyes of a god', 2.2, '#FFF6D8', { rot: FACE.south, outline: '#2A1A00' })
-  const sealT = text(V(GATE.x, LY + 1.75, GATE.z - 5.3), landOfGodsOpen() ? '✦ THE GATE IS OPEN ✦\nclick to enter' : '⛓ SEALED ⛓\nWOW - LAND OF THE GODS opens 11/29', 2.6, '#FF9A6A', { rot: FACE.south, outline: '#2A0800' })
+  const sealT = text(V(GATE.x, LY + 1.75, GATE.z - 5.3), landOfGodsOpen() ? '✦ THE GATE IS OPEN ✦\nwalk up or click to enter' : '⛓ SEALED ⛓\nWOW - LAND OF THE GODS opens 11/29', 2.6, '#FF9A6A', { rot: FACE.south, outline: '#2A0800' })
   bob(sealT, 0.08, 2600)
   const gateHit = hitbox(V(GATE.x, LY + 5.6, GATE.z - 0.9), V(9, 10, 0.6))
   pointerEventsSystem.onPointerDown(
     { entity: gateHit, opts: { button: InputAction.IA_POINTER, hoverText: 'Enter WOW - Land of the Gods (-29,130)', maxDistance: 14 } },
     () => {
       if (landOfGodsOpen()) {
-        void teleportTo({ worldCoordinates: LAND })
+        if (!WARP.on) startWarp('land')
         return
       }
       play('warn')
@@ -226,6 +226,8 @@ export function buildGodLounge() {
       return
     }
     if (inLounge && Math.hypot(p.x - DESCENT.x, p.z - DESCENT.z) < WELL_R) startWarp('down')
+    // the lounge's great gate: walk up the steps into it
+    if (inLounge && landOfGodsOpen() && Math.abs(p.x - GATE.x) < 3.2 && p.z > GATE.z - 2.2 && p.z < GATE.z) startWarp('land')
     // the WOW - LAND OF THE GODS gate in the Sanctuary: walk into the ring
     if (p.y < 3 && Math.abs(p.x - LAND_GATE.x) < 1.3 && Math.abs(p.z - LAND_GATE.z) < 1.0) tryLand()
   })
