@@ -91,7 +91,7 @@ function drawRig(r: Rig, bagT: number, wT: number, b: number, cap: number, dt: n
   const k = r.swing / 0.22
   const wt = Transform.getMutable(r.wpn)
   wt.rotation = r.swing > 0 ? Quaternion.fromEulerDegrees(gun ? -4 : 10 + (1 - k) * 60, gun ? 0 : (1 - k) * 150 - 80, 0) : Quaternion.fromEulerDegrees(gun ? -4 : -35, gun ? 0 : -20, 0)
-  setText(r.label, b > 0 ? `₿ ${fmt(b)}${b >= cap ? '  FULL' : ''}` : '')
+  setText(r.label, b > 0 ? `BTC ${fmt(b)}${b >= cap ? '  FULL' : ''}` : '')
   TextShape.getMutable(r.label).textColor = Color4.fromHexString(b >= cap ? '#FF8A5A' : BAGS[bagT].color)
 }
 
@@ -200,11 +200,11 @@ async function offer() {
     G.bank = r.bank
     G.me = r.me
     applyState(r)
-    floatText(V(p.x, p.y + 2.2, p.z), `+${fmt(r.accepted)} ₿ → TOWER   +${fmt(r.gold)} gold`, '#FFD86A', 1.6)
-    if (r.accepted < amount) banner(`The tower took ${fmt(r.accepted)} ₿ — the rest crumbled to dust`, 3)
-    else banner(`Offered ${fmt(r.accepted)} ₿ · +${fmt(r.gold)} gold in your Nightswarm bank`, 2.5)
+    floatText(V(p.x, p.y + 2.2, p.z), `+${fmt(r.accepted)} BTC → TOWER   +${fmt(r.gold)} gold`, '#FFD86A', 1.6)
+    if (r.accepted < amount) banner(`The tower took ${fmt(r.accepted)} BTC — the rest crumbled to dust`, 3)
+    else banner(`Offered ${fmt(r.accepted)} BTC · +${fmt(r.gold)} gold in your Nightswarm bank`, 2.5)
     bus.emit('go', { n: G.name, a: r.accepted })
-    feed(`${G.name} offered ${fmt(r.accepted)} ₿`, '#FFD86A')
+    feed(`${G.name} offered ${fmt(r.accepted)} BTC`, '#FFD86A')
     if (r.tierUp) bus.emit('gt', { n: G.name, t: r.tower.tier })
   } catch (e: any) {
     const m = String(e?.message ?? e)
@@ -349,7 +349,7 @@ function step(dt: number) {
       coinFly(hitAt, V(p.x, p.y + 0.6, p.z), 380)
       play('g_mine', 0.9 + Math.random() * 0.25)
       later(0.36, () => play('g_coin', 0.95 + Math.random() * 0.2))
-      if (Math.random() < 0.5) floatText(V(hitAt.x, hitAt.y + 0.4, hitAt.z), `+${gain.toFixed(1)} ₿`, '#FFD86A', 1.2)
+      if (Math.random() < 0.5) floatText(V(hitAt.x, hitAt.y + 0.4, hitAt.z), `+${gain.toFixed(1)} BTC`, '#FFD86A', 1.2)
       if (G.bag >= G.kit.cap) {
         play('g_full')
         banner(`${bagDef().name.toUpperCase()} IS FULL — carry it to the TOWER OF BABEL`, 3)
@@ -425,7 +425,7 @@ export function setupGame() {
     r.wT = Math.max(0, Math.min(ARMORY.length - 1, Number(d.w) || 0))
     r.m = !!d.m
   })
-  bus.on('go', (d: any) => feed(`${String(d?.n ?? 'Hunter').slice(0, 20)} offered ${fmt(Number(d?.a) || 0)} ₿`, '#FFD86A'))
+  bus.on('go', (d: any) => feed(`${String(d?.n ?? 'Hunter').slice(0, 20)} offered ${fmt(Number(d?.a) || 0)} BTC`, '#FFD86A'))
   bus.on('ge', (d: any) => feed(`${String(d?.n ?? 'Hunter').slice(0, 20)} was taken by the god`, '#FF7A6A'))
   bus.on('gt', (d: any) => banner(`✦ ${TOWERS[Math.max(0, Math.min(10, Number(d?.t) || 0))].name.toUpperCase()} RISES ✦  (${String(d?.n ?? '').slice(0, 20)} laid the stone)`, 6))
 

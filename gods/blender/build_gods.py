@@ -370,6 +370,51 @@ def capsule(B, p0, p1, r0, r1, m, seg=8, rings=3):
     B.faces(B.a(m), vs, fs, smooth=True)
 
 
+# ═════════════════════════ normals ═════════════════════════
+def fix_normals(objs, mode):
+    """make every face of an open mesh point the right way (an inconsistent winding renders as black checkerboards):
+    mode 'up' → faces point up (terrain); 'out' → faces point away from their own piece's centre (spires, boulders)"""
+    import bmesh
+    from mathutils import Vector
+    for ob in objs:
+        if ob.type != 'MESH' or 'collider' in ob.name:
+            continue
+        bm = bmesh.new()
+        bm.from_mesh(ob.data)
+        bm.faces.ensure_lookup_table()
+        if mode == 'up':
+            flip = [f for f in bm.faces if f.normal.z < 0]
+        else:
+            flip = []
+            seen = set()
+            for f0 in bm.faces:
+                if f0.index in seen:
+                    continue
+                part, stack = [], [f0]
+                seen.add(f0.index)
+                while stack:
+                    f = stack.pop()
+                    part.append(f)
+                    for e in f.edges:
+                        for g in e.link_faces:
+                            if g.index not in seen:
+                                seen.add(g.index)
+                                stack.append(g)
+                vs = {v for f in part for v in f.verts}
+                c = sum((v.co for v in vs), Vector()) / len(vs)
+                for f in part:
+                    d = f.calc_center_median() - c
+                    d.z *= 0.35  # tall spires: judge mostly sideways
+                    if f.normal.dot(d) < 0:
+                        flip.append(f)
+        if flip:
+            bmesh.ops.reverse_faces(bm, faces=flip)
+        bm.normal_update()
+        bm.to_mesh(ob.data)
+        bm.free()
+        ob.data.update()
+
+
 # ═════════════════════════ TERRAIN ═════════════════════════
 def build_terrain():
     print('terrain')
@@ -399,7 +444,7 @@ def build_terrain():
                 dy = max(ys) - min(ys)
                 m = 'rock' if dy > 0.75 * S else 'ground'
                 B.faces(B.a(m), vs, [[0, 3, 2, 1]], smooth=True)
-        B.emit(f'terrain_{cx}_{cz}')
+        fix_normals(B.emit(f'terrain_{cx}_{cz}'), 'up')
     finish('terrain')
 
     print('crags')
@@ -463,7 +508,7 @@ def build_terrain():
         blob(BP(cx, cz), x, L.ground(x, z) + r * 0.35, z, r * 1.2, r * 0.8, r, 'rock', seed=tries, rough=0.35, lon=9, lat=6)
         k += 1
     for (cx, cz), b in BS.items():
-        b.emit(f'crags_{cx}_{cz}')
+        fix_normals(b.emit(f'crags_{cx}_{cz}'), 'out')
     finish('crags')
 
 
@@ -520,6 +565,14 @@ def build_veins():
 SLICES = 10  # floors per storey
 
 
+def tube(B, r0, r1, y0, h, m, seg):
+    """open tube band with outward-facing quads (bottom radius r0, top radius r1)"""
+    for i in range(seg):
+        a0, a1 = 2 * math.pi * i / seg, 2 * math.pi * (i + 1) / seg
+        c0, s0, c1, s1 = math.cos(a0), math.sin(a0), math.cos(a1), math.sin(a1)
+        B.quad((c0 * r0, y0, s0 * r0), (c1 * r0, y0, s1 * r0), (c1 * r1, y0 + h, s1 * r1), (c0 * r1, y0 + h, s0 * r1), m, uv=((0, 0), (1, 0), (1, 1), (0, 1)))
+
+
 def slice_module(B, k, wall, band, cap, seg=32, arches=16):
     """slice k of a storey: unit radius, height 1 (the scene scales it to the storey radius × floor height).
     The wall's v runs k/10 … (k+1)/10 of the arcade texture, so ten slices make one storey of arches."""
@@ -529,7 +582,7 @@ def slice_module(B, k, wall, band, cap, seg=32, arches=16):
         a0, a1 = 2 * math.pi * i / seg, 2 * math.pi * (i + 1) / seg
         u0, u1 = tiles * i / seg, tiles * (i + 1) / seg
         p0, p1 = (math.cos(a0), math.sin(a0)), (math.cos(a1), math.sin(a1))
-        B.quad((p1[0], 0, p1[1]), (p0[0], 0, p0[1]), (p0[0], 1, p0[1]), (p1[0], 1, p1[1]), wall, uv=((u1, v0), (u0, v0), (u0, v1), (u1, v1)))
+        B.quad((p0[0], 0, p0[1]), (p1[0], 0, p1[1]), (p1[0], 1, p1[1]), (p0[0], 1, p0[1]), wall, uv=((u0, v0), (u1, v0), (u1, v1), (u0, v1)))
     # pilasters between the arches
     for j in range(arches):
         a = 2 * math.pi * (j + 0.5) / arches + 2 * math.pi / arches * 0.5
@@ -537,10 +590,10 @@ def slice_module(B, k, wall, band, cap, seg=32, arches=16):
         c, s_ = math.cos(a), math.sin(a)
         B.box(c * 1.012, 0.5, s_ * 1.012, 0.035, 1.0, 0.055, band, yaw=-math.degrees(a) + 90)
     if k == 0:  # plinth
-        B.cyl(0, 0, 0, 1.03, 0.45, band, seg=seg, caps=False)
+        tube(B, 1.03, 1.03, 0, 0.45, band, seg)
     if k == SLICES - 1:  # cornice + the terrace ledge on top
-        B.cyl(0, 0.45, 0, 1.03, 0.25, band, seg=seg, r_top=1.075, caps=False)
-        B.cyl(0, 0.7, 0, 1.075, 0.3, band, seg=seg, caps=False)
+        tube(B, 1.03, 1.075, 0.45, 0.25, band, seg)
+        tube(B, 1.075, 1.075, 0.7, 0.3, band, seg)
         vs = [(0, 1.0, 0)] + [(math.cos(2 * math.pi * i / seg) * 1.075, 1.0, math.sin(2 * math.pi * i / seg) * 1.075) for i in range(seg)]
         B.faces(B.a(cap), vs, [[0, 1 + (i + 1) % seg, 1 + i] for i in range(seg)])
         # little merlons on the terrace rim

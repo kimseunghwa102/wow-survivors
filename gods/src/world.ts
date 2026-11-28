@@ -1,7 +1,7 @@
 // The static land, the Tower of Babel (110 floors, 11 storeys, re-skinned per tower) and the colossus.
 import {
   engine, Entity, Transform, GltfContainer, LightSource, Tween, TextShape, Billboard, BillboardMode, Font, TextAlignMode,
-  MeshCollider, InputAction, pointerEventsSystem, ColliderLayer, EasingFunction, TweenSequence, TweenLoop
+  MeshCollider, InputAction, pointerEventsSystem, ColliderLayer, EasingFunction, TweenSequence, TweenLoop, SkyboxTime
 } from '@dcl/sdk/ecs'
 import { Vector3, Quaternion, Color3, Color4 } from '@dcl/sdk/math'
 import { teleportTo } from '~system/RestrictedActions'
@@ -49,6 +49,8 @@ function light(pos: Vector3, color: string, intensity: number, range: number) {
 export const veins: { e: Entity; glow: Entity; x: number; y: number; z: number; sx: number; sz: number }[] = []
 
 export function buildWorld() {
+  // a fixed golden dusk: the god glows against the sunset
+  SkyboxTime.createOrReplace(engine.RootEntity, { fixedTime: 63000 })
   const land = ent()
   Transform.getMutable(land).position = V(0, 0, 0)
   GltfContainer.create(land, { src: 'models/terrain.glb', visibleMeshesCollisionMask: PHYS, invisibleMeshesCollisionMask: 0 })
@@ -87,7 +89,7 @@ export function buildWorld() {
   text(V(sx + 1.5, 5.2, sz + 3.5), 'mine bitcoin · raise the Tower of Babel · do not rest', 1.8, '#FFF6D8', { billboard: true, outline: '#2A1A00' })
   text(
     V(sx + 4.4, 2.6, sz + 1.0),
-    '<b>HOW IT WORKS</b>\nHold LEFT CLICK at a glowing ₿ vein to mine.\nYour WOW NIGHTSWARM weapon is your pickaxe.\nYour Nightswarm level decides your bag.\nCarry it to the TOWER OF BABEL and offer it:\nthe tower rises and the ₿ becomes gold.\n\n<color=#FF7A6A>Stop mining for 30 seconds\nand the god will take you.</color>',
+    '<b>HOW IT WORKS</b>\nHold LEFT CLICK at a glowing BTC vein to mine.\nYour WOW NIGHTSWARM weapon is your pickaxe.\nYour Nightswarm level decides your bag.\nCarry it to the TOWER OF BABEL and offer it:\nthe tower rises and the BTC becomes gold.\n\n<color=#FF7A6A>Stop mining for 30 seconds\nand the god will take you.</color>',
     1.05, '#FFFFFF', { billboard: true, outline: '#000000' }
   )
   setupTower()
