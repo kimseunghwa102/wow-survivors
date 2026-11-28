@@ -1,5 +1,5 @@
 // 2F GOD LOUNGE — a floating sky island 40 m above the arena (x16–48, z0–32 = parcels -105..-104 × 76..77).
-// Only GODs (hunters who defeated THE ALMIGHTY at Lv 1111) may enter. The GOD'S ASCENT well in the centre of the
+// Open to every hunter (no level needed). The GOD'S ASCENT well in the centre of the
 // Sanctuary swallows them in a vortex and lifts them up with no loading screen (movePlayerTo inside this scene).
 // Up there: the sealed GATE TO THE LAND OF THE GODS (-27,128), THE DIVINE VAULT (god-only wearables, not yet
 // revealed), THE PANTHEON (every God's name) and the DESCENT well back down.
@@ -34,10 +34,9 @@ export const WARP = { on: false, t: 0, dir: 'up' as 'up' | 'down', moved: false 
 export const WARP_SWALLOW = 1.1 // seconds until the screen is swallowed and you move
 export const WARP_LEN = 2.1
 
+/** the lounge is open to everyone */
 function mayEnter() {
-  if (G.isGod) return true
-  const id = (getPlayer()?.userId ?? '').toLowerCase()
-  return id === CREATOR
+  return true
 }
 
 /** click-only box (no physics: you can still walk into the well) */
@@ -73,20 +72,20 @@ export function buildGodLounge() {
 
   // ── NORTH: the sealed gate to the Land of the Gods ──
   spin('models/god_portal_fx.glb', V(GATE.x, LY + 0.9 + 4.7, GATE.z), V(0, 0, 1), 18)
-  text(V(GATE.x, LY + 14.9, GATE.z - 0.6), 'LAND OF THE GODS', 7, '#FFE9A8', { rot: FACE.south, outline: '#3A2400' })
-  text(V(GATE.x, LY + 14.0, GATE.z - 0.6), '-27,128  ·  a kingdom ruled by a man who became a god', 2.2, '#FFF6D8', { rot: FACE.south, outline: '#2A1A00' })
-  const sealT = text(V(GATE.x, LY + 1.75, GATE.z - 5.3), '⛓ SEALED ⛓\nthe gate awakens soon', 2.6, '#FF9A6A', { rot: FACE.south, outline: '#2A0800' })
+  text(V(GATE.x, LY + 14.9, GATE.z - 0.6), 'WOW - LAND OF THE GODS', 6, '#FFE9A8', { rot: FACE.south, outline: '#3A2400' })
+  text(V(GATE.x, LY + 14.0, GATE.z - 0.6), 'OPENS 11/29  ·  -27,128  ·  a kingdom ruled by a man who became a god', 2.2, '#FFF6D8', { rot: FACE.south, outline: '#2A1A00' })
+  const sealT = text(V(GATE.x, LY + 1.75, GATE.z - 5.3), '⛓ SEALED ⛓\nWOW - LAND OF THE GODS opens 11/29', 2.6, '#FF9A6A', { rot: FACE.south, outline: '#2A0800' })
   bob(sealT, 0.08, 2600)
   const gateHit = hitbox(V(GATE.x, LY + 5.6, GATE.z - 0.9), V(9, 10, 0.6))
   pointerEventsSystem.onPointerDown(
-    { entity: gateHit, opts: { button: InputAction.IA_POINTER, hoverText: LAND_OF_GODS_OPEN ? 'Enter the Land of the Gods (-27,128)' : 'The gate is sealed…', maxDistance: 14 } },
+    { entity: gateHit, opts: { button: InputAction.IA_POINTER, hoverText: LAND_OF_GODS_OPEN ? 'Enter the Land of the Gods (-27,128)' : 'WOW - Land of the Gods opens 11/29', maxDistance: 14 } },
     () => {
       if (LAND_OF_GODS_OPEN) {
         void teleportTo({ worldCoordinates: LAND })
         return
       }
       play('warn')
-      banner('⛓ THE GATE IS SEALED ⛓  The LAND OF THE GODS (-27,128) awakens soon.', 4)
+      banner('⛓ WOW - LAND OF THE GODS (-27,128) OPENS 11/29 ⛓', 4)
     }
   )
 
@@ -115,7 +114,7 @@ export function buildGodLounge() {
   const hello = node(V(32, LY + 4.1, 9.6))
   bob(hello, 0.12, 2800)
   text(V(0, 0.35, 0), '2F · GOD LOUNGE', 4.2, '#FFE9A8', { parent: hello, rot: FACE.south, outline: '#3A2400' })
-  text(V(0, -0.35, 0), 'only those who became GOD stand here', 1.7, '#FFFFFF', { parent: hello, rot: FACE.south, outline: '#2A1A00' })
+  text(V(0, -0.35, 0), 'open to every hunter · the Land of the Gods opens 11/29', 1.7, '#FFFFFF', { parent: hello, rot: FACE.south, outline: '#2A1A00' })
   spin('models/ascent_fx.glb', V(DESCENT.x, LY + 0.06, DESCENT.z), V(0, -1, 0), 40)
   text(V(DESCENT.x, LY + 2.3, DESCENT.z), '▼ DESCENT ▼\nback to the Sanctuary', 1.8, '#D8C0FF', { billboard: true, outline: '#14001E' })
 
@@ -125,7 +124,7 @@ export function buildGodLounge() {
   spin('models/ascent_fx.glb', V(LOBBY_WELL.x, 0.24, LOBBY_WELL.z), V(0, 1, 0), 50)
   LightSource.create(node(V(LOBBY_WELL.x, 1.8, LOBBY_WELL.z)), { type: LightSource.Type.Point({}), color: Color3.create(0.75, 0.5, 1), intensity: 2500, range: 8 })
   text(V(LOBBY_WELL.x, 3.05, LOBBY_WELL.z), "✦ GOD'S ASCENT ✦", 2.6, '#FFE9A8', { billboard: true, outline: '#3A2400' })
-  text(V(LOBBY_WELL.x, 2.55, LOBBY_WELL.z), 'step in to rise to the 2F GOD LOUNGE\nLv 1111 GODs only', 1.35, '#E8DAFF', { billboard: true, outline: '#14001E' })
+  text(V(LOBBY_WELL.x, 2.55, LOBBY_WELL.z), 'step in to rise to the 2F GOD LOUNGE\nopen to everyone', 1.35, '#E8DAFF', { billboard: true, outline: '#14001E' })
 
   // clicking the well works too (same rules as stepping in)
   const wellHit = clickBox(V(LOBBY_WELL.x, 1.0, LOBBY_WELL.z), V(3.6, 2.0, 3.6))
@@ -163,7 +162,7 @@ export function buildGodLounge() {
         WARP.moved = true
         const up = WARP.dir === 'up'
         void movePlayerTo({ newRelativePosition: up ? UP_TO : DOWN_TO, cameraTarget: up ? UP_LOOK : DOWN_LOOK })
-        banner(up ? '✦ WELCOME, GOD ✦  2F · GOD LOUNGE' : 'back in the Sanctuary', 3)
+        banner(up ? '✦ WELCOME ✦  2F · GOD LOUNGE' : 'back in the Sanctuary', 3)
       }
       if (WARP.t >= WARP_LEN) {
         WARP.on = false
