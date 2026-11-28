@@ -45,6 +45,7 @@ export const G = {
   bannerT: 0,
   feed: [] as { text: string; color: string; t: number }[],
   rulesOpen: true,
+  auto: false,
   devourFlash: 0,
   lastGain: 0
 }
@@ -56,22 +57,51 @@ function feed(text: string, color = '#FFE9A8') {
   G.feed.unshift({ text, color, t: 9 })
   if (G.feed.length > 5) G.feed.pop()
 }
+export function toggleAuto() {
+  G.auto = !G.auto
+  banner(G.auto ? 'AUTO MINE ON — stand at a BTC vein (E to stop)' : 'AUTO MINE OFF', 2)
+}
 export const weapon = () => ARMORY[Math.max(0, Math.min(ARMORY.length - 1, G.kit.armory))]
 export const bagDef = () => BAGS[G.kit.bag]
 export const hunting = () => Math.max(0, Math.min(1, (G.idle - BABEL.warnSec) / (BABEL.idleSec - BABEL.warnSec)))
 const T = LAYOUT.tower
 const me = () => Transform.getOrNull(engine.PlayerEntity)?.position ?? V(LAYOUT.spawn[0], 0, LAYOUT.spawn[1])
 const flat = (a: Vector3, x: number, z: number) => Math.hypot(a.x - x, a.z - z)
+/** where your bag hangs, in the world */
+function bagPos() {
+  const t = Transform.getOrNull(engine.PlayerEntity)
+  if (!t) return me()
+  return Vector3.add(t.position, Vector3.rotate(V(0, 0.55, -0.4), t.rotation))
+}
 
 // ───────────────────────── your gear (and everyone else's): bag on the back, weapon in hand ─────────────────────────
-type Rig = { root: Entity; bag: Entity; wpn: Entity; label: Entity; bagT: number; wT: number; swing: number; fill: number; last: number; cap: number; b: number; m: boolean }
+type Rig = {
+  root: Entity; bag: Entity; wpn: Entity; label: Entity; pile: Entity[]; shown: number
+  bagT: number; wT: number; swing: number; fill: number; last: number; cap: number; b: number; m: boolean
+}
+/** AAPT_POSITION sits at the avatar's feet: everything is lifted to the body */
+const BODY_Y = 0.95
+/** a heap of BTC coins on top of the bag (bag-local units): it grows with every coin you mine */
+const PILE: { p: Vector3; q: Quaternion }[] = []
+{
+  const layers: [number, number, number][] = [[0.4, 0.36, 10], [0.5, 0.29, 9], [0.6, 0.22, 8], [0.7, 0.15, 6], [0.8, 0.08, 4], [0.9, 0, 1]]
+  let k = 0
+  for (const [y, r, n] of layers)
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + y * 7
+      PILE.push({ p: V(Math.cos(a) * r, y + ((k * 37) % 10) * 0.004, Math.sin(a) * r), q: Quaternion.fromEulerDegrees(55 + ((k * 53) % 35), (k * 71) % 360, ((k * 29) % 30) - 15) })
+      k++
+    }
+}
+const COIN_S = 0.55
 function makeRig(avatarId?: string): Rig {
   const root = engine.addEntity()
   AvatarAttach.create(root, avatarId ? { avatarId, anchorPointId: AvatarAnchorPointType.AAPT_POSITION } : { anchorPointId: AvatarAnchorPointType.AAPT_POSITION })
-  const bag = ent(undefined, V(0, 0.18, -0.42), undefined, V(1, 1, 1), root)
-  const wpn = ent(undefined, V(0.38, 0.22, 0.34), Quaternion.fromEulerDegrees(-35, -20, 0), V(1, 1, 1), root)
-  const label = text(V(0, 1.55, 0), '', 1.1, '#FFD86A', { billboard: true, outline: '#2A1A00', parent: root })
-  return { root, bag, wpn, label, bagT: -1, wT: -1, swing: 0, fill: 0, last: 0, cap: 30, b: 0, m: false }
+  const bag = ent(undefined, V(0, BODY_Y + 0.25, -0.4), undefined, V(1, 1, 1), root)
+  const wpn = ent(undefined, V(0.38, BODY_Y + 0.15, 0.34), Quaternion.fromEulerDegrees(-35, -20, 0), V(1, 1, 1), root)
+  const label = text(V(0, BODY_Y + 1.45, 0), '', 1.1, '#FFD86A', { billboard: true, outline: '#2A1A00', parent: root })
+  const pile = PILE.map((c) => ent('models/coin.glb', c.p, c.q, V(0, 0, 0), bag))
+  return { root, bag, wpn, label, pile, shown: 0, bagT: -1, wT: -1, swing: 0, fill: 0, last: 0, cap: 30, b: 0, m: false }
 }
 function drawRig(r: Rig, bagT: number, wT: number, b: number, cap: number, dt: number) {
   if (bagT !== r.bagT) {
@@ -84,8 +114,20 @@ function drawRig(r: Rig, bagT: number, wT: number, b: number, cap: number, dt: n
   }
   const fill = cap > 0 ? Math.min(1, b / cap) : 0
   r.fill += (fill - r.fill) * Math.min(1, dt * 6)
-  const s = 0.55 + 0.6 * r.fill
+  const s = 0.6 + 0.6 * r.fill
   Transform.getMutable(r.bag).scale = V(s, s, s)
+  // the heap: one more coin pops onto the bag as it fills, all of them vanish when you offer
+  const want = b <= 0 ? 0 : Math.max(1, Math.min(PILE.length, Math.round(Math.pow(fill, 0.8) * PILE.length)))
+  if (want > r.shown) {
+    for (let i = r.shown; i < want; i++)
+      Tween.createOrReplace(r.pile[i], { mode: Tween.Mode.Scale({ start: V(0, 0, 0), end: V(COIN_S, COIN_S, COIN_S) }), duration: 260, easingFunction: EasingFunction.EF_EASEOUTBACK })
+  } else if (want < r.shown) {
+    for (let i = want; i < r.shown; i++) {
+      Tween.deleteFrom(r.pile[i])
+      Transform.getMutable(r.pile[i]).scale = V(0, 0, 0)
+    }
+  }
+  r.shown = want
   if (r.swing > 0) r.swing = Math.max(0, r.swing - dt)
   const gun = !!ARMORY[wT].gun
   const k = r.swing / 0.22
@@ -326,7 +368,7 @@ function step(dt: number) {
     const nv = nearestVein(p)
     const reach = w.range + 1.9
     G.nearVein = nv.i >= 0 && nv.d <= reach
-    const holding = inputSystem.isPressed(InputAction.IA_POINTER) && !G.rulesOpen
+    const holding = (inputSystem.isPressed(InputAction.IA_POINTER) || G.auto) && !G.rulesOpen
     G.mining = holding && G.nearVein && G.bag < G.kit.cap
     if (fullCd > 0) fullCd -= dt
     if (holding && G.nearVein && G.bag >= G.kit.cap && fullCd <= 0) {
@@ -346,7 +388,7 @@ function step(dt: number) {
       const v = veins[nv.i]
       const hitAt = V(v.x + (p.x - v.x) * 0.25, v.y + 1.1 + Math.random() * 0.8, v.z + (p.z - v.z) * 0.25)
       spark(hitAt)
-      coinFly(hitAt, V(p.x, p.y + 0.6, p.z), 380)
+      coinFly(hitAt, bagPos(), 380)
       play('g_mine', 0.9 + Math.random() * 0.25)
       later(0.36, () => play('g_coin', 0.95 + Math.random() * 0.2))
       if (Math.random() < 0.5) floatText(V(hitAt.x, hitAt.y + 0.4, hitAt.z), `+${gain.toFixed(1)} BTC`, '#FFD86A', 1.2)
@@ -464,9 +506,14 @@ export function setupGame() {
       })
     }
   })
-  // E closes the rules (the cursor is usually locked)
+  // E closes the rules (the cursor is usually locked), then toggles AUTO MINE
   engine.addSystem(() => {
-    if (G.rulesOpen && (inputSystem.isTriggered(InputAction.IA_PRIMARY, PointerEventType.PET_DOWN) || inputSystem.isTriggered(InputAction.IA_POINTER, PointerEventType.PET_DOWN))) G.rulesOpen = false
+    const e = inputSystem.isTriggered(InputAction.IA_PRIMARY, PointerEventType.PET_DOWN)
+    if (G.rulesOpen) {
+      if (e || inputSystem.isTriggered(InputAction.IA_POINTER, PointerEventType.PET_DOWN)) G.rulesOpen = false
+      return
+    }
+    if (e) toggleAuto()
   })
 }
 export { bagCap, bagTier }

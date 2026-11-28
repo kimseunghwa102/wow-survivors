@@ -42,14 +42,26 @@ for j, z in enumerate(_zs):
     for i, x in enumerate(_xs):
         _mask_in[j, i] = all(owned(x + dx, z + dz) for dx in (-0.01, 0.01) for dz in (-0.01, 0.01))
 _dist = ndimage.distance_transform_edt(_mask_in) * RES
+# the pocket between the two halves (other people's parcels the estate wraps around): its walls stay low so the god
+# stays visible from the tower; every OUTER edge gets a towering wall that hides the rest of Genesis City
+POCKET = {(1, 1), (1, 2), (2, 2), (3, 2)}
+_mask_out = np.zeros((NZ, NX), bool)
+for j, z in enumerate(_zs):
+    for i, x in enumerate(_xs):
+        _mask_out[j, i] = all(owned(x + dx, z + dz) or (math.floor((x + dx) / 16), math.floor((z + dz) / 16)) in POCKET for dx in (-0.01, 0.01) for dz in (-0.01, 0.01))
+_dist_out = ndimage.distance_transform_edt(_mask_out) * RES
 
 
-def dist_out(x, z):
+def dist_outer(x, z):
+    return dist_out(x, z, _dist_out)
+
+
+def dist_out(x, z, field=None):
     i = (x - X0) / RES
     j = (z - Z0) / RES
     i0, j0 = int(np.clip(math.floor(i), 0, NX - 2)), int(np.clip(math.floor(j), 0, NZ - 2))
     fx, fz = i - i0, j - j0
-    d = _dist
+    d = _dist if field is None else field
     return float((d[j0, i0] * (1 - fx) + d[j0, i0 + 1] * fx) * (1 - fz) + (d[j0 + 1, i0] * (1 - fx) + d[j0 + 1, i0 + 1] * fx) * fz)
 
 
@@ -152,27 +164,44 @@ def height(x, z):
     return max(_height(x, z), ground(x, z) + mounts(x, z))
 
 
+OUTER_H = 62.0   # towering outer walls (scene limit 91.7 m)
+OUTER_CW = 6.5
+
+
 def _height(x, z):
     d = dist_out(x, z)
     g = ground(x, z)
+    do = dist_outer(x, z)
+    tall = 0.0
+    if do < OUTER_CW:
+        ko = (1 - do / OUTER_CW) ** 1.15
+        tall = g + (OUTER_H + 16 * (fbm(x * 0.05, z * 0.05, 77) - 0.5)) * ko + (fbm(x * 0.25, z * 0.25, 79) - 0.5) * 7 * ko
     if d >= CW:
-        return g
+        return max(g, tall)
     k = (1 - d / CW)
     k = k ** 1.25
     h = cliff_height(x, z)
     jag = (fbm(x * 0.3, z * 0.3, 41) - 0.5) * 5 * k + (fbm(x * 0.9, z * 0.9, 43) - 0.5) * 1.4 * k
-    return g + h * k + jag
+    return max(g + h * k + jag, tall)
 
 
 # ── bitcoin veins: at the foot of the cliffs, facing inwards ──
+def _wall(x, z):
+    """how far the rock has risen above the valley floor here"""
+    return height(x, z) - ground(x, z)
+
+
 def _veins():
+    """at the foot of the walls (where the rock starts to rise), facing into the valley"""
     rng = np.random.default_rng(7)
     cands = []
     for j in range(0, NZ, 2):
         for i in range(0, NX, 2):
             x, z = _xs[i], _zs[j]
-            d = _dist[j, i]
-            if abs(d - (CW + 0.3)) < 0.35:
+            if not owned(x, z) or _dist[j, i] < 1.5:
+                continue
+            w = _wall(x, z)
+            if 0.35 < w < 1.3:
                 cands.append((x, z))
     rng.shuffle(cands)
     out = []
@@ -180,17 +209,24 @@ def _veins():
     for (x, z) in cands:
         if any(math.hypot(x - a[0], z - a[1]) < r for a, r in avoid) or z > 64:
             continue
-        if any(math.hypot(x - v[0], z - v[1]) < 10.5 for v in out):
+        if any(math.hypot(x - v[0], z - v[1]) < 8.5 for v in out):
             continue
-        out.append((x, z))
+        # the valley side must be open (not a narrow notch)
+        e = 0.7
+        gx, gz = _wall(x - e, z) - _wall(x + e, z), _wall(x, z - e) - _wall(x, z + e)
+        l = math.hypot(gx, gz)
+        if l < 1e-3:
+            continue
+        nx, nz = gx / l, gz / l  # away from the wall
+        if _wall(x + nx * 3, z + nz * 3) > 0.4:
+            continue
+        out.append((x, z, nx, nz))
     vs = []
-    for (x, z) in out:
-        nx, nz = grad_out(x, z)
-        yaw = math.degrees(math.atan2(nx, nz))  # facing into the land
-        # the vein body sits on the cliff foot; mining stand point in front
-        vx, vz = x - nx * 1.0, z - nz * 1.0
-        vs.append({'x': round(vx, 2), 'z': round(vz, 2), 'y': round(ground(x, z) - 0.15, 2), 'yaw': round(yaw, 1),
-                   'sx': round(x + nx * 1.6, 2), 'sz': round(z + nz * 1.6, 2)})
+    for (x, z, nx, nz) in out:
+        yaw = math.degrees(math.atan2(nx, nz))
+        vx, vz = x + nx * 0.3, z + nz * 0.3
+        vs.append({'x': round(vx, 2), 'z': round(vz, 2), 'y': round(ground(vx, vz) - 0.15, 2), 'yaw': round(yaw, 1),
+                   'sx': round(x + nx * 2.6, 2), 'sz': round(z + nz * 2.6, 2)})
     return vs
 
 

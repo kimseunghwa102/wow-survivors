@@ -1,6 +1,6 @@
 import ReactEcs, { ReactEcsRenderer, UiEntity, Label, Button } from '@dcl/sdk/react-ecs'
 import { Color4 } from '@dcl/sdk/math'
-import { G, weapon, bagDef, hunting } from './game'
+import { G, weapon, bagDef, hunting, toggleAuto } from './game'
 import { BABEL, BAGS, TOWERS, fmt, mineRate } from './defs'
 import { goCastle } from './world'
 
@@ -52,6 +52,10 @@ function Hud() {
         <Bar frac={G.bag / G.kit.cap} color={G.bag >= G.kit.cap ? '#FF8A4A' : '#FFC23A'} h={14} mt={2} />
         <Label value={`BTC ${fmt(G.bag)} / ${fmt(G.kit.cap)}${G.bag >= G.kit.cap ? '  ·  FULL — go to the tower' : ''}`} fontSize={11} color={WHITE} uiTransform={{ height: 16 }} textAlign="middle-left" />
         {next ? <Label value={`next bag: ${next.name} at Lv ${next.lv.toLocaleString()} (level up in Nightswarm)`} fontSize={9} color={DIM} uiTransform={{ height: 13 }} textAlign="middle-left" /> : null}
+        <UiEntity uiTransform={{ width: '100%', height: 26, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', margin: { top: 4, bottom: 2 } }}>
+          <Label value="AUTO MINE" fontSize={12} color={DIM} textAlign="middle-left" uiTransform={{ height: 18 }} />
+          <Button value={G.auto ? 'ON  (E)' : 'OFF  (E)'} fontSize={12} color={WHITE} uiTransform={{ width: 96, height: 24 }} uiBackground={BTN(C(G.auto ? '#2E9A4A' : '#5A4A6A'))} onMouseDown={() => toggleAuto()} />
+        </UiEntity>
         <Row k="GOLD BANK" v={`<b>${fmt(G.bank)}</b>`} c={GOLD} />
         <Row k="YOUR OFFERINGS" v={`BTC ${fmt(G.me.total)}  ·  ${G.me.trips} trips`} />
         <UiEntity uiTransform={{ width: '100%', height: 1, margin: { top: 6, bottom: 6 } }} uiBackground={{ color: C('#FFFFFF', 0.15) }} />
@@ -104,7 +108,7 @@ function Center() {
       : G.bag >= G.kit.cap
         ? 'BAG FULL — walk onto the golden ring around the TOWER OF BABEL'
         : G.nearVein
-          ? G.mining ? '' : 'HOLD LEFT CLICK TO MINE'
+          ? G.mining ? (G.auto ? 'AUTO MINING…  (E to stop)' : '') : 'HOLD LEFT CLICK TO MINE  ·  E = AUTO MINE'
           : G.bag > 0
             ? 'keep mining at a BTC vein, or offer your bag at the tower'
             : 'find a glowing BTC vein at the foot of the cliffs'
@@ -157,7 +161,7 @@ function Rules() {
         <Label value="a savage mountain of bitcoin, under the eyes of a god" fontSize={13} color={DIM} uiTransform={{ height: 20 }} />
         <UiEntity uiTransform={{ width: '100%', flexDirection: 'column', margin: { top: 12 } }}>
           {[
-            ['⛏', 'Hold LEFT CLICK at a glowing BTC vein to mine. Your WOW NIGHTSWARM weapon is your pickaxe.'],
+            ['⛏', 'Hold LEFT CLICK at a glowing BTC vein to mine (or press E for AUTO MINE). Your WOW NIGHTSWARM weapon is your pickaxe.'],
             ['🎒', `Your bag follows your Nightswarm level: from the Tattered Sack (Lv 1) to the Bag of the Gods (Lv 11,111). You cannot level up here.`],
             ['🗼', 'Carry it to the TOWER OF BABEL and step on the golden ring. The tower rises, and the same BTC is paid into your Nightswarm gold bank.'],
             ['👁', 'Stop mining for 30 seconds and the god takes you: your bag is lost and you are thrown back to Nightswarm. (Hauling a half-full bag to the tower is honest work — it does not count.)'],
