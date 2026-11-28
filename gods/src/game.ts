@@ -3,7 +3,7 @@
 // bitcoin you offer is paid into your Nightswarm gold bank.
 import {
   engine, Entity, Transform, GltfContainer, Tween, EasingFunction, TextShape, inputSystem, InputAction, PointerEventType,
-  AvatarAttach, AvatarAnchorPointType, InputModifier, MeshCollider, ColliderLayer
+  AvatarAttach, AvatarAnchorPointType, InputModifier, MeshCollider, ColliderLayer, executeTask
 } from '@dcl/sdk/ecs'
 import { Vector3, Quaternion, Color4 } from '@dcl/sdk/math'
 import { MessageBus } from '@dcl/sdk/message-bus'
@@ -430,7 +430,7 @@ export function setupGame() {
   bus.on('gt', (d: any) => banner(`✦ ${TOWERS[Math.max(0, Math.min(10, Number(d?.t) || 0))].name.toUpperCase()} RISES ✦  (${String(d?.n ?? '').slice(0, 20)} laid the stone)`, 6))
 
   engine.addSystem(step)
-  engine.addSystem(async (dt) => {
+  engine.addSystem((dt) => {
     if (!G.id) {
       const pl = getPlayer()
       if (pl) {
@@ -444,9 +444,11 @@ export function setupGame() {
       if (enterT <= 0 && G.id) {
         enterT = 5
         busy = true
-        void pingServer()
-        await connect()
-        busy = false
+        executeTask(async () => {
+          void pingServer()
+          await connect()
+          busy = false
+        })
       }
       return
     }
@@ -454,10 +456,12 @@ export function setupGame() {
     if (pollT >= 6 && !G.offering) {
       pollT = 0
       busy = true
-      try {
-        applyState(await publicState())
-      } catch {}
-      busy = false
+      executeTask(async () => {
+        try {
+          applyState(await publicState())
+        } catch {}
+        busy = false
+      })
     }
   })
   // E closes the rules (the cursor is usually locked)

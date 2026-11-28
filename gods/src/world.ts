@@ -27,7 +27,7 @@ const yawQ = (d: number) => Quaternion.fromEulerDegrees(0, d, 0)
 
 export function text(pos: Vector3, value: string, size: number, color: string, opts: { billboard?: boolean; outline?: string; rot?: Quaternion; parent?: Entity } = {}) {
   const e = engine.addEntity()
-  Transform.create(e, { position: pos, rotation: opts.rot, parent: opts.parent })
+  Transform.create(e, { position: pos, rotation: opts.rot ?? Quaternion.Identity(), parent: opts.parent })
   TextShape.create(e, {
     text: value, fontSize: size, textColor: Color4.fromHexString(color), outlineWidth: opts.outline ? 0.18 : 0,
     outlineColor: Color3.fromHexString(opts.outline ?? '#000000'), font: Font.F_SANS_SERIF, textAlign: TextAlignMode.TAM_MIDDLE_CENTER
