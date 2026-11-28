@@ -18,13 +18,45 @@ export const ARMORY: ArmoryDef[] = [
 ]
 
 export const BABEL = {
-  total: 60_000_000,
-  tierShare: [2, 3, 4, 5, 7, 8, 10, 12, 14, 16, 19],
+  tierBase: 20_000,
+  tierGrowth: 1.15,
+  eraGrowth: 1.5,
+  tiers: 11,
   floorsPerTier: 10,
   mineRate: [1, 1.4, 1.9, 2.6, 3.4, 4.5, 6, 8, 11],
   idleSec: 30,
   warnSec: 20,
-  maxLevel: 11111
+  maxLevel: 11111,
+  chests: 10
+}
+/** GOLD RUSH: every 10 hits in a row add ×0.25 (up to ×3); a pause of 1.6 s breaks it */
+export const COMBO = { step: 10, add: 0.25, max: 3, window: 1.6 }
+/** a golden nugget: 4 % of hits pay ×10 */
+export const NUGGET = { chance: 0.04, mult: 10 }
+export const comboMult = (hits: number) => Math.min(COMBO.max, 1 + Math.floor(hits / COMBO.step) * COMBO.add)
+
+/** MASON RANK by lifetime BTC offered (must match server/src/babel.ts RANKS) */
+export const RANKS: { at: number; name: string; bonus: number }[] = [
+  { at: 0, name: 'Apprentice', bonus: 0 },
+  { at: 2_000, name: 'Hod Carrier', bonus: 0.03 },
+  { at: 10_000, name: 'Bricklayer', bonus: 0.06 },
+  { at: 30_000, name: 'Stonecutter', bonus: 0.09 },
+  { at: 80_000, name: 'Mason', bonus: 0.12 },
+  { at: 200_000, name: 'Master Mason', bonus: 0.16 },
+  { at: 500_000, name: 'Builder of Babel', bonus: 0.2 },
+  { at: 1_500_000, name: 'Architect of Heaven', bonus: 0.25 }
+]
+export const rankOf = (total: number) => {
+  let r = 0
+  for (let i = 0; i < RANKS.length; i++) if (total >= RANKS[i].at) r = i
+  return r
+}
+export const eraMult = (era: number) => Math.pow(BABEL.eraGrowth, Math.max(0, Math.floor(era) - 1))
+export const tierSize = (era: number, tier: number) => Math.round(BABEL.tierBase * Math.pow(BABEL.tierGrowth, tier) * eraMult(era))
+export function eraGoal(era: number) {
+  let s = 0
+  for (let i = 0; i < BABEL.tiers; i++) s += tierSize(era, i)
+  return s
 }
 
 export const TOWERS: { name: string; color: string }[] = [
@@ -65,6 +97,7 @@ export function bagTier(lvl: number) {
 export const mineRate = (armory: number) => BABEL.mineRate[Math.max(0, Math.min(BABEL.mineRate.length - 1, Math.floor(armory)))]
 
 export type Tower = {
+  era: number
   total: number
   goal: number
   tier: number
@@ -72,29 +105,34 @@ export type Tower = {
   tierProgress: number
   floor: number
   floorProgress: number
+  toFloor: number
+  floorSize: number
   tierStart: number
   tierEnd: number
   pct: number
   done: boolean
 }
 /** same formula as the server (used offline and for instant feedback) */
-export function towerOf(total: number): Tower {
-  const t = Math.max(0, Math.min(BABEL.total, total))
+export function towerOf(total: number, era = 1): Tower {
+  const goal = eraGoal(era)
+  const t = Math.max(0, Math.min(goal, total))
   let start = 0
-  for (let i = 0; i < BABEL.tierShare.length; i++) {
-    const size = (BABEL.total * BABEL.tierShare[i]) / 100
-    if (t < start + size || i === BABEL.tierShare.length - 1) {
+  for (let i = 0; i < BABEL.tiers; i++) {
+    const size = tierSize(era, i)
+    if (t < start + size || i === BABEL.tiers - 1) {
       const p = Math.max(0, Math.min(1, (t - start) / size))
       const fl = Math.min(BABEL.floorsPerTier, Math.floor(p * BABEL.floorsPerTier))
+      const floorSize = size / BABEL.floorsPerTier
       return {
-        total: Math.floor(t), goal: BABEL.total, tier: i, name: TOWERS[i].name, tierProgress: p,
+        era, total: Math.floor(t), goal, tier: i, name: TOWERS[i].name, tierProgress: p,
         floor: i * BABEL.floorsPerTier + fl, floorProgress: fl >= BABEL.floorsPerTier ? 1 : p * BABEL.floorsPerTier - fl,
-        tierStart: Math.floor(start), tierEnd: Math.floor(start + size), pct: t / BABEL.total, done: t >= BABEL.total
+        toFloor: fl >= BABEL.floorsPerTier ? 0 : Math.ceil(start + (fl + 1) * floorSize - t), floorSize: Math.round(floorSize),
+        tierStart: Math.floor(start), tierEnd: Math.floor(start + size), pct: t / goal, done: t >= goal
       }
     }
     start += size
   }
-  return towerOf(0)
+  return towerOf(0, era)
 }
 
 export const fmt = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e4 ? `${(n / 1e3).toFixed(1)}K` : Math.floor(n).toLocaleString())

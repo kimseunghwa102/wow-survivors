@@ -1050,7 +1050,38 @@ def build_fx():
     finish('fx_beam')
 
 
-PARTS = {'terrain': build_terrain, 'veins': build_veins, 'tower': build_tower, 'god': build_god, 'bags': build_bags, 'fx': build_fx}
+def build_chest():
+    """a treasure chest spilled from the fallen tower (origin = floor centre, ~1.3 m wide)"""
+    print('chest')
+    M = scene()
+    wood = tex_cloth('chest_wood.jpg', '#6A3E1E', seed=77, weave=10)
+    M.add('wood', '#ffffff', rough=0.8, tex=wood, tile=0.8)
+    M.add('gold', '#F2C14E', metal=1.0, rough=0.2, emit='#FFB020', strength=0.6)
+    M.add('coinf', '#ffffff', metal=0.7, rough=0.3, tex=tpath('coin.png'), emit_tex=True, strength=1.6, tile=None, clip=True)
+    M.add('coine', '#E6A21E', metal=1.0, rough=0.3, emit='#FF9A10', strength=0.8)
+    M.add('aura', '#ffffff', tex=tex_glow('chest_glow.png', '#FFC23A', power=1.8), emit_tex=True, strength=3, tile=None)
+    B = Builder(M)
+    B.box(0, 0.32, 0, 1.3, 0.64, 0.85, 'wood')
+    for x in (-0.5, 0, 0.5):
+        B.box(x, 0.33, 0, 0.08, 0.68, 0.9, 'gold')
+    B.box(0, 0.62, 0, 1.36, 0.06, 0.91, 'gold')
+    # the open lid, tilted back
+    B.box(0, 0.98, 0.52, 1.3, 0.7, 0.12, 'wood', pitch=-20)
+    B.box(0, 0.98, 0.5, 1.34, 0.08, 0.16, 'gold', pitch=-20)
+    # a heap of coins + a lock
+    blob(B, 0, 0.66, 0, 0.55, 0.16, 0.34, 'gold', seed=5, rough=0.2, lon=10, lat=6)
+    for k in range(14):
+        a = k * 2.39
+        r = 0.42 * math.sqrt((k + 1) / 14)
+        coin_mesh(B, math.cos(a) * r, 0.74 + 0.05 * math.sin(k), math.sin(a) * r * 0.6, 0.11, 0.025, 'coinf', 'coine', yaw=k * 33, pitch=70 + k * 5)
+    B.box(0, 0.5, -0.45, 0.16, 0.2, 0.06, 'gold')
+    import fxlib  # noqa
+    fxlib.cross3(B, 2.6, 'aura')
+    B.emit('chest')
+    finish('chest')
+
+
+PARTS = {'chest': build_chest, 'terrain': build_terrain, 'veins': build_veins, 'tower': build_tower, 'god': build_god, 'bags': build_bags, 'fx': build_fx}
 
 if __name__ == '__main__':
     want = sys.argv[1:] or list(PARTS)

@@ -75,6 +75,8 @@ for f in range(L.FLOORS):
     check('scaffold', (tx, L.PODIUM_H + f * L.FLOOR_H, tz), 0, scale=(r, L.FLOOR_H * 1.15, r), tag=f'@{f}')
 r = L.STOREY_R[10] * 0.9
 check('crown', (tx, L.PODIUM_H + 110 * L.FLOOR_H, tz), 0, scale=(r, r, r))
+for (x, y, z) in L.CHESTS:
+    check('chest', (x, y, z), (x * 37) % 360, tag=f'@{x},{z}')
 print(f'checked {checked} meshes')
 if bad:
     print('OUT OF BOUNDS:')

@@ -112,6 +112,8 @@ let towerSub: Entity
 let shownFloor = -1
 let shownTier = -1
 let shownProg = -1
+let buildingSrc = ''
+let collapsed = false
 export const storeyR = (s: number) => T.storeyR[Math.max(0, Math.min(T.storeyR.length - 1, s))]
 export const floorY = (f: number) => T.podium + f * T.floorH
 const sliceSrc = (tier: number, f: number) => `models/tower/t${String(tier).padStart(2, '0')}_${f % 10}.gltf`
@@ -135,7 +137,23 @@ function setupTower() {
 }
 
 /** shows the tower `tw`; returns true when the visible floor count changed */
-export function setTower(tw: Tower) {
+export function setTower(tw: Tower, judging = false) {
+  if (judging) {
+    if (!collapsed) collapseTower()
+    setText(towerSign, 'THE JUDGMENT OF BABEL')
+    TextShape.getMutable(towerSign).textColor = Color4.fromHexString('#FF6A4A')
+    setText(towerSub, 'the god has struck the tower down · treasure lies in the valley')
+    return false
+  }
+  if (collapsed) {
+    collapsed = false
+    shownFloor = -1
+    shownTier = -1
+    for (const f of floors) {
+      Tween.deleteFrom(f)
+      if (TweenSequence.has(f)) TweenSequence.deleteFrom(f)
+    }
+  }
   const fl = Math.max(0, Math.min(T.floors, tw.floor))
   const tier = tw.tier
   const prog = tw.done ? 1 : tw.floorProgress
@@ -143,6 +161,11 @@ export function setTower(tw: Tower) {
   if (tier !== shownTier || fl !== shownFloor) {
     changed = shownFloor >= 0 && fl > shownFloor
     for (let f = 0; f < T.floors; f++) {
+      const r = storeyR(Math.floor(f / 10))
+      const t = Transform.getMutable(floors[f])
+      t.position = V(T.x, floorY(f), T.z)
+      t.scale = V(r, T.floorH, r)
+      t.rotation = yawQ(Math.floor(f / 10) * 11.25)
       if (f < fl) GltfContainer.createOrReplace(floors[f], { src: sliceSrc(tier, f), visibleMeshesCollisionMask: 0, invisibleMeshesCollisionMask: 0 })
       else if (GltfContainer.has(floors[f])) GltfContainer.deleteFrom(floors[f])
     }
@@ -175,7 +198,11 @@ export function setTower(tw: Tower) {
       const h = Math.max(0.06, prog) * T.floorH
       st.position = V(T.x, floorY(fl), T.z)
       st.scale = V(r, T.floorH * 1.15, r)
-      GltfContainer.createOrReplace(building, { src: sliceSrc(tier, fl), visibleMeshesCollisionMask: 0, invisibleMeshesCollisionMask: 0 })
+      const src = sliceSrc(tier, fl)
+      if (src !== buildingSrc) {
+        buildingSrc = src
+        GltfContainer.createOrReplace(building, { src, visibleMeshesCollisionMask: 0, invisibleMeshesCollisionMask: 0 })
+      }
       bt.position = V(T.x, floorY(fl), T.z)
       bt.rotation = yawQ(Math.floor(fl / 10) * 11.25)
       bt.scale = V(r, h, r)
@@ -192,6 +219,87 @@ export function setTower(tw: Tower) {
 
 export const towerTopY = () => floorY(Math.max(0, shownFloor)) + 2
 
+/** THE JUDGMENT: the god's fist comes down and the tower crumbles, top first */
+function collapseTower() {
+  collapsed = true
+  const top = Math.max(1, shownFloor)
+  const topY = floorY(top)
+  const ft = Transform.getMutable(fist)
+  ft.scale = V(3.2, 3.2, 3.2)
+  ft.rotation = Quaternion.fromEulerDegrees(0, 180, 0)
+  Tween.createOrReplace(fist, { mode: Tween.Mode.Move({ start: V(T.x, Math.min(88, topY + 30), T.z + 6), end: V(T.x, Math.max(6, topY - 2), T.z) }), duration: 1400, easingFunction: EasingFunction.EF_EASEINQUAD })
+  for (let f = 0; f < T.floors; f++) {
+    if (!GltfContainer.has(floors[f])) continue
+    const p = Transform.get(floors[f]).position
+    const r = storeyR(Math.floor(f / 10))
+    const delay = 1200 + (top - f) * 22
+    const a = f * 2.4
+    const end = V(T.x + Math.cos(a) * 2, T.podium * 0.5, T.z + Math.sin(a) * 2)
+    // a short wait, then the fall (Tween + TweenSequence)
+    Tween.createOrReplace(floors[f], { mode: Tween.Mode.Move({ start: p, end: p }), duration: delay, easingFunction: EasingFunction.EF_LINEAR })
+    TweenSequence.createOrReplace(floors[f], {
+      sequence: [
+        { mode: Tween.Mode.Move({ start: p, end }), duration: 900 + (f % 7) * 120, easingFunction: EasingFunction.EF_EASEINQUAD },
+        { mode: Tween.Mode.Scale({ start: V(r, T.floorH, r), end: V(0.01, 0.01, 0.01) }), duration: 600, easingFunction: EasingFunction.EF_EASEINQUAD }
+      ]
+    })
+  }
+  for (const c of storeyCol) Transform.getMutable(c).position = HIDE
+  Transform.getMutable(scaffold).position = HIDE
+  Transform.getMutable(building).position = HIDE
+  Transform.getMutable(crown).position = HIDE
+  play('g_grab')
+  smiteT = 1.3
+}
+let smiteT = 0
+export function worldStep(dt: number) {
+  if (smiteT > 0) {
+    smiteT -= dt
+    if (smiteT <= 0) {
+      play('g_devour')
+      play('g_tierup')
+      later2(2.6, () => (Transform.getMutable(fist).position = HIDE))
+    }
+  }
+  for (let i = wtimers.length - 1; i >= 0; i--) {
+    wtimers[i].t -= dt
+    if (wtimers[i].t <= 0) {
+      const f = wtimers[i].fn
+      wtimers.splice(i, 1)
+      f()
+    }
+  }
+}
+const wtimers: { t: number; fn: () => void }[] = []
+function later2(t: number, fn: () => void) {
+  wtimers.push({ t, fn })
+}
+
+// ───────────────────────── treasure from the rubble ─────────────────────────
+export const chests: { e: Entity; x: number; y: number; z: number; open: boolean }[] = []
+let chestsOn = false
+export function showChests(on: boolean) {
+  if (on === chestsOn) return
+  chestsOn = on
+  for (let i = 0; i < chests.length; i++) {
+    const c = chests[i]
+    if (on) {
+      c.open = false
+      // they drop from the sky one after another
+      Tween.createOrReplace(c.e, { mode: Tween.Mode.Move({ start: V(c.x, Math.min(85, c.y + 40), c.z), end: V(c.x, c.y, c.z) }), duration: 1500 + i * 140, easingFunction: EasingFunction.EF_EASEINQUAD })
+    } else {
+      Tween.deleteFrom(c.e)
+      Transform.getMutable(c.e).position = HIDE
+    }
+  }
+}
+export function takeChest(i: number) {
+  const c = chests[i]
+  c.open = true
+  Tween.deleteFrom(c.e)
+  Transform.getMutable(c.e).position = HIDE
+}
+
 // ───────────────────────── the colossus ─────────────────────────
 export let head: Entity
 let eyes: Entity
@@ -201,7 +309,15 @@ export let hand: Entity
 export let fist: Entity
 let headRot = Quaternion.Identity()
 
+function setupChests() {
+  for (const [x, y, z] of LAYOUT.chests) {
+    const e = ent('models/chest.glb', HIDE, yawQ((x * 37) % 360))
+    chests.push({ e, x, y, z, open: true })
+  }
+}
+
 function setupGod() {
+  setupChests()
   ent('models/god_body.glb', V(0, 0, 0))
   head = ent('models/god_head.glb', NECK)
   eyes = ent('models/god_eyes.glb', V(0, 0, 0), undefined, V(1, 1, 1), head)

@@ -1,9 +1,9 @@
-// Tower of Babel: budget, bag cap, gold payout, tiers, routes (dev auth).
+// Tower of Babel: stage sizes, budget, gold payout, stage bonus, the Judgment + new era, treasure, routes (dev auth).
 import { newDb } from 'pg-mem'
 import type { AddressInfo } from 'net'
 import { createApp, devAuth } from '../src/app'
 import { migrate, getOrCreate } from '../src/db'
-import { BABEL, towerOf, bagCap, bagTier, babelEnter, babelDeposit, babelEaten, babelState, kitOf, allowance } from '../src/babel'
+import { BABEL, towerOf, tierSize, eraGoal, bagCap, bagTier, babelEnter, babelDeposit, babelEaten, babelState, babelTreasure, kitOf, allowance, rankOf } from '../src/babel'
 
 const assert = (c: any, m: string) => {
   if (!c) throw new Error('FAIL: ' + m)
@@ -12,42 +12,61 @@ const assert = (c: any, m: string) => {
 
 async function main() {
   console.log('babel: numbers')
-  assert(bagCap(1) === 30 && bagCap(11111) > bagCap(1111) && bagCap(1111) > bagCap(100), `bag grows with level (Lv1 ${bagCap(1)}, Lv100 ${bagCap(100)}, Lv1111 ${bagCap(1111)}, Lv11111 ${bagCap(11111)})`)
+  assert(bagCap(1) === 30 && bagCap(11111) > bagCap(1111) && bagCap(1111) > bagCap(100), `bag grows with level (Lv1 ${bagCap(1)}, Lv100 ${bagCap(100)}, Lv1111 ${bagCap(1111)})`)
   assert(bagTier(1) === 0 && bagTier(1111) === 7 && bagTier(99999) === 10, 'bag tiers by level')
-  assert(BABEL.tierShare.reduce((a, b) => a + b, 0) === 100, 'tower shares add up to 100%')
+  assert(rankOf(0) === 0 && rankOf(2000) === 1 && rankOf(2e6) === 7, 'mason ranks')
   const t0 = towerOf(0)
-  assert(t0.tier === 0 && t0.floor === 0, 'starts as the Crumbling Tower at floor 0')
-  const t1 = towerOf(BABEL.total * 0.02)
-  assert(t1.tier === 1 && t1.floor === 10, 'first 2% finishes the crumbling tower → Clay Tower, 10 floors')
-  const tEnd = towerOf(BABEL.total)
-  assert(tEnd.tier === 10 && tEnd.floor === 110 && tEnd.done, 'the Tower of God stands at 110 floors')
-  // the 10-year solo pace: Lv 100, Flame Sword, 2 h a day, 20 s round trips
-  const k = kitOf({ armory: 3, best_level: 100 })
-  const fill = k.cap / k.rate
-  const eff = (k.rate * fill) / (fill + 20)
-  const years = BABEL.total / (eff * 7200) / 365
-  assert(years > 8 && years < 13, `one reference hunter needs ~${years.toFixed(1)} years`)
-  assert(allowance(k, 10) === Math.floor(k.rate * BABEL.slack * 10) && allowance(k, 1e6) === k.cap, 'budget = rate × time, capped by the bag')
+  assert(t0.tier === 0 && t0.floor === 0 && t0.toFloor === tierSize(1, 0) / 10, 'starts as the Crumbling Tower at floor 0')
+  const t1 = towerOf(tierSize(1, 0))
+  assert(t1.tier === 1 && t1.floor === 10, 'stage 1 finished → Clay Tower, 10 floors')
+  assert(towerOf(eraGoal(1)).done && towerOf(eraGoal(1)).floor === 110, 'the Tower of God stands at 110 floors')
+  assert(eraGoal(2) > eraGoal(1) * 1.49, 'era 2 is 1.5× bigger')
+  // ~1 h per stage for a Lv 100 hunter with a Flame Sword: combo avg ×2.2, nuggets ×1.36, 25 s round trips
+  const k = kitOf({ armory: 3, best_level: 100 }, 10_000)
+  const rate = k.rate * (1 + k.rankBonus) * 2.2 * 1.36
+  const eff = (k.cap) / (k.cap / rate + 25)
+  const minutes = tierSize(1, 0) / eff / 60
+  assert(minutes > 45 && minutes < 80, `one reference hunter finishes stage 1 in ~${minutes.toFixed(0)} min`)
+  assert(allowance(k, 1e6) === k.cap, 'budget capped by the bag')
 
   console.log('babel: db')
   const db = new (newDb().adapters.createPg().Pool)()
   await migrate(db)
   const A = '0x' + 'a1'.repeat(20)
   await getOrCreate(db, A, 'Alice', false)
-  await db.query('UPDATE players SET armory = 3, best_level = 100, bank = 0 WHERE address = $1', [A])
-  const now = Date.now()
+  await db.query('UPDATE players SET armory = 8, best_level = 11111, bank = 0 WHERE address = $1', [A])
+  let now = Date.now()
   await babelEnter(db, A, 'Alice', now)
-  const early = await babelDeposit(db, A, 'Alice', 10_000, now + 1000)
-  assert(early.accepted === Math.floor(2.6 * BABEL.slack * 1), `1 s of mining → only ${early.accepted} ₿ accepted`)
-  const full = await babelDeposit(db, A, 'Alice', 10_000, now + 1000 + 3600e3)
-  assert(full.accepted === bagCap(100), `an hour later the bag cap holds (${full.accepted})`)
-  const bank = Number((await db.query('SELECT bank FROM players WHERE address = $1', [A])).rows[0].bank)
-  assert(bank === early.accepted + full.accepted, 'offered ₿ is paid into the Nightswarm gold bank 1:1')
-  await babelEaten(db, A, now + 3601e3 + 60e3)
-  const after = await babelDeposit(db, A, 'Alice', 100, now + 3601e3 + 60e3 + 1)
-  assert(after.accepted === 0, 'eaten by the god → the bag is gone')
-  const st = await babelState(db, now + 3601e3 + 70e3)
-  assert(st.tower.total === early.accepted + full.accepted && st.top[0].n === 'Alice' && st.builders === 1, 'tower total + top builders')
+  const early = await babelDeposit(db, A, 'Alice', 1e9, now + 1000)
+  assert(early.accepted === Math.floor(11 * BABEL.multCap * 1), `1 s of mining → only ${early.accepted} accepted`)
+  const bank0 = Number((await db.query('SELECT bank FROM players WHERE address = $1', [A])).rows[0].bank)
+  assert(bank0 === early.accepted, 'offered BTC is paid into the gold bank 1:1')
+  await babelEaten(db, A, now + 2000)
+  assert((await babelDeposit(db, A, 'Alice', 100, now + 2001)).accepted === 0, 'eaten by the god → the bag is gone')
+  // fill stage 1 in big trips
+  let tierUps = 0
+  let bonusSeen = 0
+  now += 5000
+  for (let i = 0; i < 400 && !(await babelState(db, now)).judgment; i++) {
+    now += 3600e3
+    const r = await babelDeposit(db, A, 'Alice', 1e9, now)
+    if (r.tierUp) {
+      tierUps++
+      bonusSeen += r.bonus
+    }
+  }
+  const st = await babelState(db, now, A)
+  assert(tierUps === 11 && bonusSeen > 0, `11 stages finished (stage bonuses paid: ${bonusSeen} gold)`)
+  assert(st.judgment > 0 && st.tower.done && st.era === 1, `THE JUDGMENT is on (${st.judgment}s)`)
+  const during = await babelDeposit(db, A, 'Alice', 1e9, now + 60e3)
+  assert(during.accepted > 0 && during.smite, 'offerings during the Judgment still pay gold')
+  const c1 = await babelTreasure(db, A, now + 61e3, () => 0.5)
+  assert(c1.ok && c1.gold === 900 && c1.left === BABEL.chests - 1, 'a treasure chest from the rubble')
+  for (let i = 0; i < BABEL.chests; i++) await babelTreasure(db, A, now + 62e3)
+  assert(!(await babelTreasure(db, A, now + 63e3)).ok, `only ${BABEL.chests} chests per hunter`)
+  const after = await babelState(db, now + BABEL.judgmentSec * 1000 + 1000)
+  assert(after.era === 2 && after.tower.total === 0 && after.judgment === 0 && after.lastEra?.top === 'Alice', 'the rubble settles → ERA 2 starts from floor 0')
+  assert(!(await babelTreasure(db, A, now + BABEL.judgmentSec * 1000 + 2000)).ok, 'no treasure outside a Judgment')
 
   console.log('babel: routes')
   const app = createApp(db, devAuth)
@@ -59,12 +78,12 @@ async function main() {
     return { status: r.status, json: (await r.json()) as any }
   }
   const e = await post('/api/babel/enter', { name: 'Bob' })
-  assert(e.status === 200 && e.json.kit.cap === 30 && e.json.kit.rate === 1 && e.json.tower.tier === 0, 'enter: new hunter gets fists + Tattered Sack')
+  assert(e.status === 200 && e.json.kit.cap === 30 && e.json.kit.rate === 1 && e.json.kit.rank === 0 && e.json.era === 2, 'enter: new hunter gets fists + Tattered Sack, era 2')
   await new Promise((r) => setTimeout(r, 1200))
   const d = await post('/api/babel/deposit', { name: 'Bob', amount: 999 })
-  assert(d.status === 200 && d.json.accepted >= 1 && d.json.accepted <= 2 && d.json.bank === d.json.accepted, `deposit route clamps (${d.json.accepted})`)
+  assert(d.status === 200 && d.json.accepted >= 4 && d.json.accepted <= 7 && d.json.mine.era === d.json.accepted, `deposit route clamps (${d.json.accepted}) and counts my era share`)
   const pub = await (await fetch(base + '/api/babel')).json()
-  assert(pub.ok && pub.top.length === 2, 'public tower state')
+  assert(pub.ok && pub.top.length === 1 && pub.tower.toFloor > 0, 'public tower state')
   server.close()
   console.log('\nBABEL PASSED')
   process.exit(0)

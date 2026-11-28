@@ -9,10 +9,10 @@ import { Vector3, Quaternion, Color4 } from '@dcl/sdk/math'
 import { MessageBus } from '@dcl/sdk/message-bus'
 import { getPlayer } from '@dcl/sdk/players'
 import { movePlayerTo } from '~system/RestrictedActions'
-import { ARMORY, BABEL, BAGS, TOWERS, Tower, towerOf, bagCap, bagTier, mineRate, fmt } from './defs'
-import { enter, deposit, eaten, publicState, pingServer, Kit, Me } from './api'
+import { ARMORY, BABEL, BAGS, TOWERS, Tower, towerOf, bagCap, bagTier, mineRate, fmt, RANKS, comboMult, COMBO, NUGGET } from './defs'
+import { enter, deposit, eaten, publicState, myState, treasure, pingServer, Kit, Me, BabelState } from './api'
 import { LAYOUT } from './layout'
-import { V, ent, text, setText, veins, setTower, godLook, hand, fist, NECK, Pool, fly, pulse, HIDE, goCastle, towerTopY } from './world'
+import { V, ent, text, setText, veins, setTower, godLook, hand, fist, NECK, Pool, fly, pulse, HIDE, goCastle, towerTopY, chests, showChests, takeChest, worldStep } from './world'
 import { play, musicLevel } from './sfx'
 
 // ───────────────────────── state ─────────────────────────
@@ -23,15 +23,22 @@ export const G = {
   online: false,
   guest: false,
   status: 'waking the save server…',
-  kit: { armory: 0, rate: 1, level: 1, bag: 0, cap: 30 } as Kit,
-  me: { total: 0, trips: 0, eaten: 0 } as Me,
+  kit: { armory: 0, rate: 1, level: 1, bag: 0, cap: 30, rank: 0, rankBonus: 0 } as Kit,
+  me: { total: 0, trips: 0, eaten: 0, rank: 0 } as Me,
   bank: 0,
   bag: 0,
   tower: towerOf(0) as Tower,
   top: [] as { n: string; b: number }[],
   builders: 0,
-  perDay: 0,
-  etaDays: 0,
+  perHour: 0,
+  etaMin: 0,
+  era: 1,
+  judgment: 0,
+  mine: { era: 0, tier: 0 },
+  lastEra: null as BabelState['lastEra'],
+  combo: 0,
+  comboT: 0,
+  chestsLeft: BABEL.chests,
   idle: 0,
   mining: false,
   nearVein: false,
@@ -197,21 +204,39 @@ async function connect() {
     G.status = `waking the save server… (${String(e?.message ?? e).slice(0, 40)})`
   }
 }
-function applyState(s: { tower: Tower; top: { n: string; b: number }[]; builders: number; perDay: number; etaDays: number }) {
+function applyState(s: BabelState) {
   const before = G.tower
+  const wasJudging = G.judgment > 0
   G.tower = s.tower
   G.top = s.top
   G.builders = s.builders
-  G.perDay = s.perDay
-  G.etaDays = s.etaDays
-  const rose = setTower(s.tower)
-  if (rose) {
+  G.perHour = s.perHour
+  G.etaMin = s.etaMin
+  G.judgment = s.judgment
+  G.lastEra = s.lastEra
+  if (s.mine) G.mine = s.mine
+  const newEra = s.era > G.era && G.era > 0
+  G.era = s.era
+  const judging = s.judgment > 0
+  const rose = setTower(s.tower, judging)
+  showChests(judging)
+  if (judging && !wasJudging) {
+    G.chestsLeft = BABEL.chests
+    banner('⚡ THE JUDGMENT OF BABEL ⚡  The god strikes the tower down — open the treasure chests in the valley!', 7)
+    musicLevel(0.25)
+  }
+  if (!judging && wasJudging) musicLevel(0.5)
+  if (newEra) {
+    play('g_tierup')
+    banner(`✦ ERA ${s.era} BEGINS ✦  Raise the tower again — bigger stones, bigger rewards (×${s.eraMult.toFixed(2)})`, 7)
+  }
+  if (rose && !judging) {
     play('g_rise')
     risePillar()
   }
-  if (s.tower.tier > before.tier && before.total > 0) {
+  if (!judging && !newEra && s.tower.tier > before.tier && before.total > 0) {
     play('g_tierup')
-    banner(`✦ ${TOWERS[s.tower.tier].name.toUpperCase()} RISES ✦`, 6)
+    banner(`✦ ${TOWERS[s.tower.tier].name.toUpperCase()} RISES ✦  Every builder of the last stage is paid a bonus`, 6)
   }
 }
 function risePillar() {
@@ -241,10 +266,19 @@ async function offer() {
     G.bag = Math.max(0, G.bag - amount)
     G.bank = r.bank
     G.me = r.me
+    if (r.kit) {
+      if (r.kit.rank > G.kit.rank) {
+        play('g_tierup')
+        later(0.1, () => banner(`⚒ MASON RANK UP: ${RANKS[r.kit.rank].name.toUpperCase()} ⚒  mining +${Math.round(r.kit.rankBonus * 100)}%`, 5))
+      }
+      G.kit = r.kit
+    }
     applyState(r)
     floatText(V(p.x, p.y + 2.2, p.z), `+${fmt(r.accepted)} BTC → TOWER   +${fmt(r.gold)} gold`, '#FFD86A', 1.6)
+    if (r.bonus > 0) later(1.2, () => floatText(V(p.x, p.y + 2.8, p.z), `STAGE BONUS +${fmt(r.bonus)} gold`, '#FFF3C4', 1.8))
     if (r.accepted < amount) banner(`The tower took ${fmt(r.accepted)} BTC — the rest crumbled to dust`, 3)
-    else banner(`Offered ${fmt(r.accepted)} BTC · +${fmt(r.gold)} gold in your Nightswarm bank`, 2.5)
+    else if (r.judgment > 0) banner(`The tower lies in ruins — your BTC still paid +${fmt(r.gold)} gold`, 3)
+    else banner(`Offered ${fmt(r.accepted)} BTC · +${fmt(r.gold)} gold · ${fmt(r.tower.toFloor)} BTC to the next floor`, 3)
     bus.emit('go', { n: G.name, a: r.accepted })
     feed(`${G.name} offered ${fmt(r.accepted)} BTC`, '#FFD86A')
     if (r.tierUp) bus.emit('gt', { n: G.name, t: r.tower.tier })
@@ -253,6 +287,35 @@ async function offer() {
     banner(/wallet/i.test(m) ? 'Log in with a wallet to build the tower' : `Offering failed: ${m.slice(0, 60)}`, 3)
   }
   G.offering = false
+}
+
+let chestBusy = false
+function openChest(i: number) {
+  if (!G.online || G.guest) {
+    if (fullCd <= 0) {
+      fullCd = 3
+      banner('Log in with a wallet to open treasure', 2)
+    }
+    return
+  }
+  chestBusy = true
+  const c = chests[i]
+  takeChest(i)
+  play('g_offer', 1.2)
+  spark(V(c.x, c.y + 1, c.z))
+  executeTask(async () => {
+    try {
+      const r = await treasure(G.name)
+      G.bank = r.bank
+      G.chestsLeft = r.left
+      floatText(V(c.x, c.y + 2, c.z), `TREASURE +${fmt(r.gold)} gold`, '#FFF06A', 2.2)
+      banner(`Treasure! +${fmt(r.gold)} gold · ${r.left} chest${r.left === 1 ? '' : 's'} left for you`, 3)
+    } catch (e: any) {
+      G.chestsLeft = 0
+      banner(String(e?.message ?? e).slice(0, 70), 3)
+    }
+    chestBusy = false
+  })
 }
 
 // ───────────────────────── the god takes you ─────────────────────────
@@ -348,6 +411,11 @@ function step(dt: number) {
       f()
     }
   }
+  worldStep(dt)
+  if (G.comboT > 0) {
+    G.comboT -= dt
+    if (G.comboT <= 0) G.combo = 0
+  }
   if (G.bannerT > 0) G.bannerT -= dt
   if (G.devourFlash > 0) G.devourFlash = Math.max(0.0001, G.devourFlash - dt)
   for (const f of G.feed) f.t -= dt
@@ -380,7 +448,10 @@ function step(dt: number) {
     if (G.mining && atkT <= 0) {
       const cd = Math.max(0.25, w.cd)
       atkT = cd
-      const gain = mineRate(G.kit.armory) * cd
+      G.combo = G.comboT > 0 ? G.combo + 1 : 1
+      G.comboT = Math.max(COMBO.window, cd + 0.6)
+      const nugget = Math.random() < NUGGET.chance
+      const gain = mineRate(G.kit.armory) * (1 + G.kit.rankBonus) * comboMult(G.combo) * cd * (nugget ? NUGGET.mult : 1)
       G.bag = Math.min(G.kit.cap, G.bag + gain)
       G.lastGain = gain
       G.idle = 0
@@ -391,17 +462,32 @@ function step(dt: number) {
       coinFly(hitAt, bagPos(), 380)
       play('g_mine', 0.9 + Math.random() * 0.25)
       later(0.36, () => play('g_coin', 0.95 + Math.random() * 0.2))
-      if (Math.random() < 0.5) floatText(V(hitAt.x, hitAt.y + 0.4, hitAt.z), `+${gain.toFixed(1)} BTC`, '#FFD86A', 1.2)
+      if (nugget) {
+        floatText(V(hitAt.x, hitAt.y + 0.8, hitAt.z), `★ GOLDEN NUGGET ★  +${gain.toFixed(0)} BTC`, '#FFF06A', 2.2)
+        for (let i = 0; i < 6; i++) coinFly(hitAt, bagPos(), 420, i * 0.06)
+        play('g_tierup', 1.4)
+      } else if (Math.random() < 0.5) floatText(V(hitAt.x, hitAt.y + 0.4, hitAt.z), `+${gain.toFixed(1)} BTC`, '#FFD86A', 1.2)
+      if (G.combo > 0 && G.combo % COMBO.step === 0 && comboMult(G.combo) < COMBO.max + 0.01 && comboMult(G.combo) > comboMult(G.combo - 1)) banner(`GOLD RUSH ×${comboMult(G.combo).toFixed(2)}`, 1.2)
       if (G.bag >= G.kit.cap) {
         play('g_full')
         banner(`${bagDef().name.toUpperCase()} IS FULL — carry it to the TOWER OF BABEL`, 3)
         fullCd = 4
       }
     }
+    // ── treasure from the fallen tower ──
+    if (G.judgment > 0 && G.chestsLeft > 0 && !chestBusy) {
+      for (let i = 0; i < chests.length; i++) {
+        const c = chests[i]
+        if (!c.open && flat(p, c.x, c.z) < 2.2 && Math.abs(p.y - c.y) < 3) {
+          openChest(i)
+          break
+        }
+      }
+    }
     // ── offering ──
     if (G.onRing && G.bag >= 1 && !G.offering) void offer()
     // ── the god's patience ──
-    if (G.inSanctuary || G.rulesOpen || G.offering) G.idle = Math.max(0, G.idle - dt * 4)
+    if (G.inSanctuary || G.rulesOpen || G.offering || G.judgment > 0) G.idle = Math.max(0, G.idle - dt * 4)
     else if (!G.mining && !G.hauling) G.idle += dt
     if (G.idle >= BABEL.warnSec && !gazed) {
       gazed = true
@@ -495,12 +581,12 @@ export function setupGame() {
       return
     }
     pollT += dt
-    if (pollT >= 6 && !G.offering) {
+    if (pollT >= (G.judgment > 0 ? 2 : 5) && !G.offering) {
       pollT = 0
       busy = true
       executeTask(async () => {
         try {
-          applyState(await publicState())
+          applyState(G.guest ? await publicState() : await myState())
         } catch {}
         busy = false
       })

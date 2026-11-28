@@ -1,7 +1,7 @@
 import ReactEcs, { ReactEcsRenderer, UiEntity, Label, Button } from '@dcl/sdk/react-ecs'
 import { Color4 } from '@dcl/sdk/math'
 import { G, weapon, bagDef, hunting, toggleAuto } from './game'
-import { BABEL, BAGS, TOWERS, fmt, mineRate } from './defs'
+import { BABEL, BAGS, TOWERS, RANKS, COMBO, comboMult, fmt, mineRate } from './defs'
 import { goCastle } from './world'
 
 const C = (hex: string, a = 1) => Color4.fromHexString(hex + Math.round(Math.max(0, Math.min(1, a)) * 255).toString(16).padStart(2, '0'))
@@ -56,20 +56,18 @@ function Hud() {
           <Label value="AUTO MINE" fontSize={12} color={DIM} textAlign="middle-left" uiTransform={{ height: 18 }} />
           <Button value={G.auto ? 'ON  (E)' : 'OFF  (E)'} fontSize={12} color={WHITE} uiTransform={{ width: 96, height: 24 }} uiBackground={BTN(C(G.auto ? '#2E9A4A' : '#5A4A6A'))} onMouseDown={() => toggleAuto()} />
         </UiEntity>
+        <Row k="MASON RANK" v={`<b>${RANKS[G.kit.rank].name}</b>${G.kit.rankBonus > 0 ? `  +${Math.round(G.kit.rankBonus * 100)}%` : ''}`} c={C('#FFD86A')} />
+        {RANKS[G.kit.rank + 1] ? (
+          <Bar frac={(G.me.total - RANKS[G.kit.rank].at) / (RANKS[G.kit.rank + 1].at - RANKS[G.kit.rank].at)} color="#FFD86A" h={5} mt={1} />
+        ) : null}
+        {RANKS[G.kit.rank + 1] ? (
+          <Label value={`next: ${RANKS[G.kit.rank + 1].name} at ${fmt(RANKS[G.kit.rank + 1].at)} BTC offered (+${Math.round(RANKS[G.kit.rank + 1].bonus * 100)}%)`} fontSize={9} color={DIM} uiTransform={{ height: 13 }} textAlign="middle-left" />
+        ) : null}
         <Row k="GOLD BANK" v={`<b>${fmt(G.bank)}</b>`} c={GOLD} />
         <Row k="YOUR OFFERINGS" v={`BTC ${fmt(G.me.total)}  ·  ${G.me.trips} trips`} />
         <UiEntity uiTransform={{ width: '100%', height: 1, margin: { top: 6, bottom: 6 } }} uiBackground={{ color: C('#FFFFFF', 0.15) }} />
         <Row k="THE GOD'S PATIENCE" v={safe ? 'SAFE (arrival)' : G.mining ? 'mining…' : G.hauling ? 'hauling…' : `${left.toFixed(0)}s`} c={safe ? C('#9FE8B0') : hunt > 0 ? RED : WHITE} />
         <Bar frac={1 - G.idle / BABEL.idleSec} color={hunt > 0 ? '#FF3A2A' : G.idle > 10 ? '#FFB040' : '#7FE89A'} h={10} mt={2} />
-      </UiEntity>
-      <UiEntity uiTransform={{ width: '100%', flexDirection: 'column', margin: { top: 6 }, padding: { left: 14, right: 14, top: 10, bottom: 12 } }} uiBackground={FRAME}>
-        <Label value={`<b>${tw.name.toUpperCase()}</b>`} fontSize={15} color={C(TOWERS[tw.tier].color)} uiTransform={{ height: 20 }} textAlign="middle-left" />
-        <Label value={`tower ${tw.tier + 1} of 11  ·  floor ${tw.floor} / 110`} fontSize={11} color={WHITE} uiTransform={{ height: 15 }} textAlign="middle-left" />
-        <Bar frac={tw.tierProgress} color={TOWERS[tw.tier].color} h={12} mt={3} />
-        <Label value={`this tower: ${(tw.tierProgress * 100).toFixed(2)}%  ·  BTC ${fmt(tw.total - tw.tierStart)} / ${fmt(tw.tierEnd - tw.tierStart)}`} fontSize={10} color={DIM} uiTransform={{ height: 14 }} textAlign="middle-left" />
-        <Bar frac={tw.pct} color="#FFF3C4" h={6} mt={4} />
-        <Label value={`to the Tower of God: ${(tw.pct * 100).toFixed(3)}%  ·  BTC ${fmt(tw.total)} / ${fmt(tw.goal)}`} fontSize={10} color={DIM} uiTransform={{ height: 14 }} textAlign="middle-left" />
-        <Label value={G.etaDays > 0 ? `at today's pace: ~${G.etaDays.toLocaleString()} days · ${G.builders} builders` : `${G.builders} builders · bring more hunters to build faster`} fontSize={10} color={GOLD} uiTransform={{ height: 14 }} textAlign="middle-left" />
       </UiEntity>
       <UiEntity uiTransform={{ width: '100%', flexDirection: 'column', margin: { top: 6 } }}>
         {G.feed.map((f, i) => (
@@ -80,11 +78,84 @@ function Hud() {
   )
 }
 
+/** top centre: the tower, big — how much is left, what you put in */
+function TowerGauge() {
+  const tw = G.tower
+  const col = TOWERS[tw.tier].color
+  if (G.judgment > 0) {
+    const m = Math.floor(G.judgment / 60)
+    const sec = String(G.judgment % 60).padStart(2, '0')
+    return (
+      <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 8 }, width: '100%', justifyContent: 'center' }}>
+        <UiEntity uiTransform={{ width: 640, flexDirection: 'column', alignItems: 'center', padding: { left: 18, right: 18, top: 10, bottom: 10 } }} uiBackground={FRAME}>
+          <Label value="<b>⚡ THE JUDGMENT OF BABEL ⚡</b>" fontSize={24} color={C('#FF6A4A')} uiTransform={{ height: 30 }} />
+          <Label value={`the god struck the tower down · every builder of era ${G.era} was paid · open treasure chests in the valley (${G.chestsLeft} left for you)`} fontSize={12} color={WHITE} uiTransform={{ height: 18 }} />
+          <Label value={`ERA ${G.era + 1} begins in ${m}:${sec}`} fontSize={16} color={GOLD} uiTransform={{ height: 22 }} />
+        </UiEntity>
+      </UiEntity>
+    )
+  }
+  const tierSize = tw.tierEnd - tw.tierStart
+  const myPct = tierSize > 0 ? (G.mine.tier / Math.max(1, tw.total - tw.tierStart)) * 100 : 0
+  return (
+    <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 8 }, width: '100%', justifyContent: 'center' }}>
+      <UiEntity uiTransform={{ width: 660, flexDirection: 'column', alignItems: 'center', padding: { left: 18, right: 18, top: 8, bottom: 10 } }} uiBackground={FRAME}>
+        <UiEntity uiTransform={{ width: '100%', height: 26, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+          <Label value={`ERA ${G.era}`} fontSize={13} color={DIM} uiTransform={{ width: 90, height: 24 }} textAlign="middle-left" />
+          <Label value={`<b>${tw.name.toUpperCase()}</b>`} fontSize={20} color={C(col)} uiTransform={{ height: 26 }} />
+          <Label value={`stage ${tw.tier + 1} / 11`} fontSize={13} color={DIM} uiTransform={{ width: 90, height: 24 }} textAlign="middle-right" />
+        </UiEntity>
+        <UiEntity uiTransform={{ width: '100%', height: 22, margin: { top: 4 }, padding: 2 }} uiBackground={IMG('images/ui_track.png')}>
+          <UiEntity uiTransform={{ width: `${Math.max(0, Math.min(1, tw.tierProgress)) * 100}%`, height: '100%' }} uiBackground={{ color: C(col) }} />
+          <UiEntity uiTransform={{ positionType: 'absolute', position: { left: 0, top: 0 }, width: '100%', height: '100%', justifyContent: 'center', alignItems: 'center' }}>
+            <Label value={`<b>BTC ${fmt(tw.total - tw.tierStart)} / ${fmt(tierSize)}</b>   ·   ${(tw.tierProgress * 100).toFixed(1)}%`} fontSize={13} color={WHITE} uiTransform={{ height: 20 }} />
+          </UiEntity>
+        </UiEntity>
+        <UiEntity uiTransform={{ width: '100%', height: 8, margin: { top: 3 }, flexDirection: 'row' }}>
+          {Array.from({ length: 10 }, (_, i) => {
+            const fl = tw.floor - tw.tier * 10
+            const f = i < fl ? 1 : i === fl ? tw.floorProgress : 0
+            return (
+              <UiEntity key={`fl${i}`} uiTransform={{ width: '9.4%', height: 8, margin: { right: '0.6%' }, padding: 1 }} uiBackground={{ color: C('#000000', 0.5) }}>
+                <UiEntity uiTransform={{ width: `${f * 100}%`, height: '100%' }} uiBackground={{ color: C(i < fl ? col : '#FFFFFF', i < fl ? 1 : 0.75) }} />
+              </UiEntity>
+            )
+          })}
+        </UiEntity>
+        <UiEntity uiTransform={{ width: '100%', height: 18, margin: { top: 4 }, flexDirection: 'row', justifyContent: 'space-between' }}>
+          <Label value={`next floor: <b>${fmt(tw.toFloor)} BTC</b>`} fontSize={12} color={GOLD} uiTransform={{ height: 18 }} textAlign="middle-left" />
+          <Label value={`you this stage: <b>${fmt(G.mine.tier)}</b> (${myPct.toFixed(0)}%) · stage bonus 10%`} fontSize={12} color={WHITE} uiTransform={{ height: 18 }} />
+          <Label value={G.etaMin > 0 ? `~${G.etaMin.toLocaleString()} min at this pace` : `${G.builders} builders`} fontSize={12} color={DIM} uiTransform={{ height: 18 }} textAlign="middle-right" />
+        </UiEntity>
+        <Bar frac={tw.pct} color="#FFF3C4" h={4} mt={4} />
+        <Label value={`to the TOWER OF GOD: ${(tw.pct * 100).toFixed(2)}% — when it reaches heaven the god strikes it down and its builders share the reward`} fontSize={10} color={DIM} uiTransform={{ height: 14 }} />
+      </UiEntity>
+    </UiEntity>
+  )
+}
+
+/** bottom centre: the gold-rush combo */
+function Combo() {
+  if (G.combo < 2 || G.phase !== 'play') return null
+  const m = comboMult(G.combo)
+  const into = G.combo % COMBO.step
+  return (
+    <UiEntity uiTransform={{ positionType: 'absolute', position: { bottom: 170 }, width: '100%', justifyContent: 'center' }}>
+      <UiEntity uiTransform={{ width: 260, flexDirection: 'column', alignItems: 'center' }}>
+        <Label value={`<b>GOLD RUSH ×${m.toFixed(2)}</b>`} fontSize={m >= COMBO.max ? 26 : 22} color={C(m >= COMBO.max ? '#FF9A3A' : '#FFD86A')} uiTransform={{ height: 30 }} />
+        <Label value={`${G.combo} hits${m >= COMBO.max ? '  ·  MAX' : ''}`} fontSize={12} color={WHITE} uiTransform={{ height: 16 }} />
+        <Bar frac={m >= COMBO.max ? 1 : into / COMBO.step} color="#FFB020" h={6} mt={2} />
+        <Bar frac={Math.max(0, G.comboT / COMBO.window)} color="#FFFFFF" h={3} mt={2} />
+      </UiEntity>
+    </UiEntity>
+  )
+}
+
 /** right: the builders of Babel */
 function Builders() {
   return (
-    <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 150, right: 14 }, width: 220, flexDirection: 'column', padding: { left: 12, right: 12, top: 9, bottom: 10 } }} uiBackground={FRAME}>
-      <Label value="<b>BUILDERS OF BABEL</b>" fontSize={13} color={GOLD} uiTransform={{ height: 18 }} />
+    <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 175, right: 14 }, width: 220, flexDirection: 'column', padding: { left: 12, right: 12, top: 9, bottom: 10 } }} uiBackground={FRAME}>
+      <Label value={`<b>BUILDERS · ERA ${G.era}</b>`} fontSize={13} color={GOLD} uiTransform={{ height: 18 }} />
       {G.top.length ? (
         G.top.slice(0, 10).map((t, i) => (
           <UiEntity key={`t${i}`} uiTransform={{ width: '100%', height: 15, flexDirection: 'row', justifyContent: 'space-between' }}>
@@ -116,7 +187,7 @@ function Center() {
     <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 0, left: 0 }, width: '100%', height: '100%', flexDirection: 'column', alignItems: 'center' }}>
       {hunt > 0 && G.phase === 'play' ? <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 0, left: 0 }, width: '100%', height: '100%' }} uiBackground={{ color: C('#FF0000', 0.08 + hunt * 0.3) }} /> : null}
       {G.bannerT > 0 ? (
-        <UiEntity uiTransform={{ margin: { top: 70 }, padding: { left: 22, right: 22, top: 8, bottom: 8 } }} uiBackground={{ color: C('#000000', 0.55) }}>
+        <UiEntity uiTransform={{ margin: { top: 150 }, padding: { left: 22, right: 22, top: 8, bottom: 8 } }} uiBackground={{ color: C('#000000', 0.55) }}>
           <Label value={`<b>${G.banner}</b>`} fontSize={20} color={GOLD} />
         </UiEntity>
       ) : null}
@@ -165,7 +236,8 @@ function Rules() {
             ['🎒', `Your bag follows your Nightswarm level: from the Tattered Sack (Lv 1) to the Bag of the Gods (Lv 11,111). You cannot level up here.`],
             ['🗼', 'Carry it to the TOWER OF BABEL and step on the golden ring. The tower rises, and the same BTC is paid into your Nightswarm gold bank.'],
             ['👁', 'Stop mining for 30 seconds and the god takes you: your bag is lost and you are thrown back to Nightswarm. (Hauling a half-full bag to the tower is honest work — it does not count.)'],
-            ['✦', 'Eleven towers, from the Crumbling Tower to the Tower of God. Everyone builds the same tower — bring friends.']
+            ['✦', 'Eleven stages, from the Crumbling Tower to the Tower of God. Every finished stage pays its builders a bonus. Mine without pausing for GOLD RUSH (up to ×3) — and watch for golden nuggets (×10).'],
+            ['⚡', 'When the Tower of God reaches heaven, the god strikes it down: THE JUDGMENT OF BABEL. Its builders are paid, treasure rains on the valley, and a bigger era begins.']
           ].map(([i, t], k) => (
             <UiEntity key={`r${k}`} uiTransform={{ width: '100%', flexDirection: 'row', margin: { bottom: 6 } }}>
               <Label value={i} fontSize={16} color={GOLD} uiTransform={{ width: 30, height: 42 }} />
@@ -182,6 +254,8 @@ function Rules() {
 const Ui = () => (
   <UiEntity uiTransform={{ width: '100%', height: '100%', positionType: 'absolute' }}>
     <Center />
+    <TowerGauge />
+    <Combo />
     <Hud />
     <Builders />
     <Devoured />
