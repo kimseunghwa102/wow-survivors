@@ -8,3 +8,8 @@ __pycache__/
 raid/node_modules
 raid/bin
 raid/main.crdt
+gods/node_modules
+gods/bin
+gods/main.crdt
+gods/blender/textures/
+gods/blender/preview_*.png

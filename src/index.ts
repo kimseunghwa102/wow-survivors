@@ -13,7 +13,7 @@ export function main() {
   buildWorld()
   // WHO IS GOD? — the first God's throne at the east end of the arena
   buildThrone()
-  // 2F GOD LOUNGE (Lv 1111 Gods only) floating over the arena + the GOD'S ASCENT well in the Sanctuary
+  // 2F GOD LOUNGE (open to all — gate to the Land of the Gods) floating over the arena + the GOD'S ASCENT well in the Sanctuary
   buildGodLounge()
   // PET SHOP beside the WHO IS GOD throne
   buildPetShop()

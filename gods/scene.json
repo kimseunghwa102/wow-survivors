@@ -1,0 +1,80 @@
+{
+  "ecs7": true,
+  "runtimeVersion": "7",
+  "display": {
+    "title": "WOW \u2014 Land of the Gods",
+    "description": "Mine bitcoin on a savage mountain under the eyes of a colossal god, and raise the TOWER OF BABEL together with every hunter in Decentraland. Your WOW NIGHTSWARM weapon is your pickaxe and your Nightswarm level decides your bag \u2014 from a Tattered Sack to the Bag of the Gods. Every bitcoin you offer to the tower is paid into your Nightswarm gold bank. Eleven towers, from the Crumbling Tower to the Tower of God. Stop mining for 30 seconds and the god will take you. Created by @bitcoinisnotall on X.",
+    "navmapThumbnail": "images/thumbnail.jpg"
+  },
+  "owner": "",
+  "contact": {
+    "name": "@bitcoinisnotall",
+    "email": ""
+  },
+  "main": "bin/index.js",
+  "tags": [
+    "game",
+    "mining",
+    "co-op",
+    "social",
+    "tower"
+  ],
+  "scene": {
+    "parcels": [
+      "-29,130",
+      "-29,131",
+      "-29,132",
+      "-29,133",
+      "-29,134",
+      "-28,129",
+      "-28,130",
+      "-28,133",
+      "-28,134",
+      "-27,128",
+      "-27,129",
+      "-27,130",
+      "-27,131",
+      "-27,133",
+      "-27,134",
+      "-26,128",
+      "-26,129",
+      "-26,130",
+      "-26,131",
+      "-26,133",
+      "-26,134",
+      "-25,128",
+      "-25,130"
+    ],
+    "base": "-29,130"
+  },
+  "spawnPoints": [
+    {
+      "name": "arrival",
+      "default": true,
+      "position": {
+        "x": [
+          10,
+          12
+        ],
+        "y": [
+          0,
+          0
+        ],
+        "z": [
+          9.5,
+          11.5
+        ]
+      },
+      "cameraTarget": {
+        "x": 48,
+        "y": 20,
+        "z": 0
+      }
+    }
+  ],
+  "requiredPermissions": [
+    "ALLOW_TO_MOVE_PLAYER_INSIDE_SCENE",
+    "ALLOW_TO_TRIGGER_AVATAR_EMOTE"
+  ],
+  "featureToggles": {}
+}

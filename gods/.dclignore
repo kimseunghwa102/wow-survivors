@@ -1,0 +1,9 @@
+node_modules
+.git
+src
+tsconfig.json
+*.bat
+*.command
+*.md
+blender
+package-lock.json

@@ -1,0 +1,1013 @@
+"""
+LAND OF THE GODS — every model for the estate (-29,130). Run: python3 gods/blender/build_gods.py [part ...]
+parts: terrain veins tower god bags fx (default: all)
+
+  models/terrain.glb        jagged mountain rim + valleys (collider = the visible mesh)
+  models/crags.glb          rock spires on the ridges + boulders
+  models/vein.glb           a bitcoin gold vein (placed 17× by the scene, faces +z)
+  models/vein_glow.glb      its pulsing glow (spun / scaled in TS)
+  models/podium.glb         the tower plaza: podium + the offering mosaic + 4 ₿ braziers
+  models/floor_00..10.glb   one tower floor per material, unit size (r = 1, h = 1); TS scales + stacks 110 of them
+  models/scaffold.glb       the floor being built (unit size)
+  models/crown.glb          the beacon on top of the tower (unit size)
+  models/god_body.glb       the colossus: torso, arms resting on the mountains, halo
+  models/god_head.glb       the head (pivot at the neck) — TS turns it to watch you
+  models/god_eyes.glb, god_eyes_red.glb   the eyes (calm gold / hunting red)
+  models/god_hand.glb, god_fist.glb       the hand that comes for idlers
+  models/bag_00..10.glb     the eleven bags (pivot at the bag centre)
+  models/coin.glb           a ₿ coin (fly / float fx)
+  models/fx_spark.glb, fx_ring.glb, fx_pillar.glb, fx_beam.glb
+"""
+import os, sys, math, json
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+GODS = os.path.abspath(os.path.join(HERE, '..'))
+REPO = os.path.abspath(os.path.join(GODS, '..'))
+sys.path.insert(0, os.path.join(REPO, 'blender'))
+sys.path.insert(0, HERE)
+import bpy  # noqa
+import common as C  # noqa
+from common import Mats, Builder, export, tri_count, rot, fbm as fbm2d  # noqa
+import layout as L  # noqa
+
+C.TEX_DIR = os.path.join(HERE, 'textures')
+C.MODELS = os.path.join(GODS, 'models')
+os.makedirs(C.TEX_DIR, exist_ok=True)
+os.makedirs(C.MODELS, exist_ok=True)
+FONT = os.path.join(REPO, 'fonts', 'Cinzel-Bold.ttf')
+REPORT = {}
+rng = np.random.default_rng(1111)
+
+
+def scene():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    return Mats()
+
+
+def finish(name):
+    out = os.path.join(C.MODELS, f'{name}.glb')
+    export(out)
+    REPORT[name] = {'tris': tri_count(), 'kb': os.path.getsize(out) // 1024}
+    print(f'  {name}: {REPORT[name]}')
+
+
+def tpath(n):
+    return os.path.join(C.TEX_DIR, n)
+
+
+def save(name, arr, mode=None):
+    a = (np.clip(arr, 0, 1) * 255).astype(np.uint8)
+    im = Image.fromarray(a, mode or ('RGBA' if a.shape[-1] == 4 else 'RGB'))
+    im.save(tpath(name), quality=86)
+    return tpath(name)
+
+
+def hexc(h):
+    h = h.lstrip('#')
+    return np.array([int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)])
+
+
+# ═════════════════════════ textures ═════════════════════════
+def tex_rock(n=1024):
+    t = fbm2d(n, 6, 5)
+    t2 = fbm2d(n, 4, 8)
+    yy = np.linspace(0, 1, n)[:, None] * np.ones((1, n))
+    strata = 0.5 + 0.5 * np.sin((yy * 22 + t * 6) * math.pi)
+    cracks = np.clip(1 - np.abs(t2 - 0.5) * 30, 0, 1)
+    base = np.array([0.105, 0.09, 0.095]) * (0.55 + 0.9 * t[..., None]) * (0.7 + 0.45 * strata[..., None])
+    rust = np.clip((fbm2d(n, 3, 12) - 0.55) * 4, 0, 1)[..., None]
+    col = base * (1 - rust * 0.5) + np.array([0.30, 0.15, 0.07]) * rust * (0.6 + 0.5 * strata[..., None])
+    hi = np.clip((strata - 0.85) * 6, 0, 1)[..., None] * 0.08
+    col = (col + hi) * (1 - 0.75 * cracks[..., None])
+    h = t * 0.6 + strata * 0.2 - cracks * 0.4
+    return C.save_img('rock.jpg', col), C.save_normal('rock_n.jpg', h, 9.0)
+
+
+def tex_ground(n=1024):
+    t = fbm2d(n, 6, 31)
+    g = rng.random((n, n))
+    pebbles = (g > 0.985).astype(float)
+    pebbles = np.asarray(Image.fromarray((pebbles * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(5)), float) / 255
+    col = np.array([0.22, 0.18, 0.15]) * (0.7 + 0.6 * t[..., None])
+    col = col * (1 - 0.25 * pebbles[..., None]) + np.array([0.5, 0.45, 0.4]) * pebbles[..., None] * 0.25
+    gold = (fbm2d(n, 4, 44) > 0.7) * (g > 0.996)
+    col = col + np.array([1.0, 0.7, 0.2]) * gold[..., None] * 0.6
+    return C.save_img('ground.jpg', col), C.save_normal('ground_n.jpg', t * 0.7 + pebbles * 0.3, 4.0)
+
+
+def btc_glyph(size, col='#FFF3C4', stroke=None):
+    """₿ drawn with Cinzel 'B' + two strokes"""
+    im = Image.new('L', (size, size), 0)
+    d = ImageDraw.Draw(im)
+    f = ImageFont.truetype(FONT, int(size * 0.72))
+    bb = d.textbbox((0, 0), 'B', font=f)
+    w, h = bb[2] - bb[0], bb[3] - bb[1]
+    x0, y0 = (size - w) / 2 - bb[0], (size - h) / 2 - bb[1]
+    d.text((x0, y0), 'B', font=f, fill=255)
+    lw = max(2, size // 22)
+    for dx in (-0.08, 0.08):
+        cx = size / 2 + dx * size - size * 0.03
+        d.rectangle([cx - lw / 2, size * 0.1, cx + lw / 2, size * 0.24], fill=255)
+        d.rectangle([cx - lw / 2, size * 0.76, cx + lw / 2, size * 0.9], fill=255)
+    return im
+
+
+def tex_coin(n=512):
+    yy, xx = (np.mgrid[0:n, 0:n] + 0.5) / n * 2 - 1
+    r = np.hypot(xx, yy)
+    g = np.asarray(btc_glyph(n), float) / 255
+    g = np.asarray(Image.fromarray((g * 255).astype(np.uint8)).resize((int(n * 0.8), int(n * 0.8))), float) / 255
+    G = np.zeros((n, n))
+    o = (n - g.shape[0]) // 2
+    G[o:o + g.shape[0], o:o + g.shape[1]] = g
+    rim = np.clip(1 - np.abs(r - 0.86) / 0.06, 0, 1)
+    shade = 0.75 + 0.25 * (-xx * 0.6 - yy * 0.8)
+    col = np.array([1.0, 0.66, 0.12]) * shade[..., None]
+    col = col * (1 - 0.35 * G[..., None]) + np.array([1.0, 0.93, 0.6]) * G[..., None] * 0.9
+    col = col * (1 - 0.3 * rim[..., None]) + np.array([1, 0.85, 0.45]) * rim[..., None] * 0.6
+    a = (r < 0.98).astype(float)
+    return save('coin.png', np.concatenate([col, a[..., None]], -1))
+
+
+def tex_glow(name, col, n=256, power=2.0, ring=False):
+    yy, xx = (np.mgrid[0:n, 0:n] + 0.5) / n * 2 - 1
+    r = np.hypot(xx, yy)
+    if ring:
+        a = np.clip(1 - np.abs(r - 0.8) / 0.18, 0, 1) ** 1.5 + np.clip(1 - r, 0, 1) ** 4 * 0.25
+    else:
+        a = np.clip(1 - r, 0, 1) ** power
+    c = hexc(col)[None, None, :] * np.ones((n, n, 1))
+    c = c * (1 - a[..., None] ** 3 * 0.6) + a[..., None] ** 3 * 0.6
+    return save(name, np.concatenate([c, a[..., None]], -1))
+
+
+def tex_band(name, col, n=256):
+    """vertical light band: bright in the middle (u), fading upward (v)"""
+    v = np.linspace(1, 0, n)[:, None]
+    u = np.linspace(-1, 1, n)[None, :]
+    a = np.clip(1 - np.abs(u), 0, 1) ** 1.6 * v ** 0.8
+    c = hexc(col)[None, None, :] * np.ones((n, n, 1))
+    c = c * (1 - a[..., None] ** 2 * 0.5) + a[..., None] ** 2 * 0.5
+    return save(name, np.concatenate([c, a[..., None]], -1))
+
+
+# the eleven towers: (name, wall colour, mortar colour, window glow colour, emissive strength, metal, rough)
+TIERS = [
+    ('crumbling', '#8E7A63', '#4A3E33', '#FFB45A', 0.0, 0.0, 0.95),
+    ('clay', '#A5583A', '#5C2E1E', '#FFB060', 0.4, 0.0, 0.9),
+    ('bronze', '#8C5A2B', '#3D6B58', '#FFC870', 0.6, 0.85, 0.45),
+    ('silver', '#BFC6CF', '#6E7782', '#9FD0FF', 0.6, 0.9, 0.3),
+    ('gold', '#E8B43A', '#8A5E14', '#FFC860', 0.7, 1.0, 0.25),
+    ('diamond', '#B9F1FF', '#5FB7D9', '#E8FFFF', 1.6, 0.2, 0.05),
+    ('magma', '#2A1A16', '#FF4A10', '#FF7A20', 3.0, 0.0, 0.8),
+    ('titanium', '#7C8794', '#3A4350', '#6FD8FF', 1.8, 0.95, 0.35),
+    ('quantum', '#E9F0F6', '#55F0FF', '#7CF9FF', 2.6, 0.3, 0.2),
+    ('darkenergy', '#140A24', '#A04BFF', '#C78CFF', 3.0, 0.4, 0.3),
+    ('god', '#FFF8EC', '#E8B23A', '#FFFFFF', 3.2, 0.3, 0.2),
+]
+
+
+def tex_tier(i, n=512):
+    """one arcade tile (2 arches) of a storey. v = 0 bottom … 1 top of the storey (the texture's top row is v = 1)."""
+    name, wall, mortar, glow, *_ = TIERS[i]
+    yy, xx = (np.mgrid[0:n, 0:n] + 0.5) / n
+    v = 1 - yy
+    t = fbm2d(n, 5, 100 + i)
+    rows = 22
+    ry = v * rows
+    row = ry.astype(int)
+    bx = (xx * 5 + 0.5 * (row % 2)) % 1
+    jy = np.clip(np.minimum(ry % 1, 1 - ry % 1) / 0.09, 0, 1)
+    jx = np.clip(np.minimum(bx, 1 - bx) / 0.035, 0, 1)
+    brick = jy * jx
+    tint = (fbm2d(n, 2, 120 + i) * 0.3 + 0.85)[..., None]
+    col = hexc(wall)[None, None, :] * (0.72 + 0.45 * t[..., None]) * tint
+    col = col * brick[..., None] + hexc(mortar)[None, None, :] * 0.7 * (1 - brick[..., None])
+    ax = (xx * 2) % 1
+    cx = (ax - 0.5) / 0.3
+    top = 0.6
+    win = ((np.abs(cx) < 1) & (v > 0.1) & (v < top)) | ((cx ** 2 + ((v - top) / 0.24) ** 2 < 1) & (v >= top))
+    fr = ((np.abs(cx) < 1.22) & (v > 0.07) & (v < top)) | ((cx ** 2 / 1.22 ** 2 + ((v - top) / 0.3) ** 2 < 1) & (v >= top))
+    frame = fr & ~win
+    trim = hexc(mortar) * 0.55 + hexc(wall) * 0.45
+    col = np.where(frame[..., None], trim[None, None, :] * (0.85 + 0.3 * t[..., None]), col)
+    # bands: plinth at the bottom, frieze near the top
+    band = ((v < 0.06) | ((v > 0.88) & (v < 0.94)))
+    col = np.where(band[..., None], trim[None, None, :] * 0.9, col)
+    glowing = TIERS[i][4] > 0
+    depth = np.clip(1 - np.abs(cx), 0, 1) ** 0.5
+    inner = (np.array([0.03, 0.025, 0.03]) + hexc(glow) * 0.08 * depth[..., None]) if not glowing else hexc(glow) * (0.35 + 0.65 * depth[..., None]) * (0.6 + 0.4 * (1 - v[..., None]))
+    col = np.where(win[..., None], inner, col)
+    emis = np.zeros_like(col)
+    if glowing:
+        emis = np.where(win[..., None], hexc(glow)[None, None, :] * (0.4 + 0.6 * depth[..., None]), 0)
+    if name in ('magma', 'darkenergy', 'quantum'):
+        vein = np.clip(1 - np.abs(fbm2d(n, 4, 140 + i) - 0.5) * 22, 0, 1) * (1 - win)
+        col = col * (1 - vein[..., None]) + hexc(mortar)[None, None, :] * vein[..., None]
+        emis = np.maximum(emis, hexc(mortar)[None, None, :] * vein[..., None])
+    if name in ('titanium', 'quantum', 'god', 'gold'):
+        line = (np.abs(v - 0.91) < 0.012) | (np.abs(v - 0.03) < 0.01)
+        emis = np.maximum(emis, hexc(glow)[None, None, :] * line[..., None] * (0.6 if name == 'gold' else 1))
+        col = np.where(line[..., None], hexc(glow), col)
+    if name == 'crumbling':
+        cr = np.clip(1 - np.abs(fbm2d(n, 5, 150) - 0.5) * 26, 0, 1)
+        holes = (fbm2d(n, 4, 160) > 0.66) & ~win
+        col = col * (1 - 0.75 * cr[..., None])
+        col = np.where(holes[..., None], col * 0.3, col)
+        moss = (fbm2d(n, 4, 170) > 0.62) & ~win
+        col = np.where(moss[..., None], col * 0.6 + np.array([0.08, 0.12, 0.05]) * 0.4, col)
+    if name == 'diamond':
+        facet = (np.sin(xx * 60 + v * 40) * np.sin(xx * 47 - v * 53) > 0.3)
+        col = col * (0.85 + 0.25 * facet[..., None])
+    h = brick * 0.6 + t * 0.2 + frame * 0.3 - win * 0.6
+    return C.save_img(f'tier_{i:02d}.jpg', col), C.save_img(f'tier_{i:02d}_e.jpg', emis), C.save_normal(f'tier_{i:02d}_n.jpg', h, 7.0)
+
+
+def tex_cloth(name, base, seed, n=512, weave=48, patch=False, stars=False):
+    yy, xx = (np.mgrid[0:n, 0:n] + 0.5) / n
+    t = fbm2d(n, 5, seed)
+    w = (np.sin(xx * weave * math.pi * 2) * np.sin(yy * weave * math.pi * 2) > 0) * 0.15
+    col = hexc(base)[None, None, :] * (0.75 + 0.4 * t[..., None] + w[..., None])
+    if patch:
+        m = (np.abs(xx - 0.3) < 0.12) & (np.abs(yy - 0.6) < 0.1)
+        col = np.where(m[..., None], hexc('#6B5034') * (0.8 + 0.3 * t[..., None]), col)
+        st = (np.abs(np.abs(xx - 0.3) - 0.12) < 0.006) & (np.abs(yy - 0.6) < 0.1) & ((yy * 80).astype(int) % 2 == 0)
+        col = np.where(st[..., None], 0.85, col)
+    if stars:
+        s = rng.random((n, n)) > 0.996
+        s = np.asarray(Image.fromarray((s * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.GaussianBlur(1.2)), float) / 255
+        col = col + s[..., None] * 1.6
+    return C.save_img(name, col)
+
+
+# ═════════════════════════ mesh helpers ═════════════════════════
+def ering(B, cx, y0, cz, r_in, r_out, h, m, seg=32, kz=0.62):
+    """elliptical ring (z squashed by kz) — keeps the colossus's collars and belts inside its parcels"""
+    vs = []
+    for i in range(seg):
+        c, s_ = math.cos(2 * math.pi * i / seg), math.sin(2 * math.pi * i / seg) * kz
+        vs += [(cx + c * r_in, y0, cz + s_ * r_in), (cx + c * r_out, y0, cz + s_ * r_out),
+               (cx + c * r_out, y0 + h, cz + s_ * r_out), (cx + c * r_in, y0 + h, cz + s_ * r_in)]
+    fs = []
+    for i in range(seg):
+        a, b = 4 * i, 4 * ((i + 1) % seg)
+        for k in range(4):
+            k2 = (k + 1) % 4
+            fs.append([a + k, b + k, b + k2, a + k2])
+    B.faces(B.a(m), vs, fs)
+
+
+def blob(B, cx, cy, cz, rx, ry, rz, m, seed=0, rough=0.25, lon=12, lat=8, flat_bottom=None):
+    """noisy ellipsoid (rocks, bags, heads)"""
+    vs = []
+    r2 = np.random.default_rng(seed)
+    ph0 = r2.random() * 10
+    for j in range(lat + 1):
+        th = math.pi * j / lat
+        for i in range(lon):
+            ph = 2 * math.pi * i / lon
+            k = 1 + rough * (L.fbm(math.cos(ph) * 1.7 + ph0, th * 1.7, seed) - 0.5) * 2
+            y = cy + ry * math.cos(th) * k
+            if flat_bottom is not None:
+                y = max(y, flat_bottom)
+            vs.append((cx + rx * math.sin(th) * math.cos(ph) * k, y, cz + rz * math.sin(th) * math.sin(ph) * k))
+    fs = []
+    for j in range(lat):
+        for i in range(lon):
+            a = j * lon + i
+            b = j * lon + (i + 1) % lon
+            fs.append([a, b, b + lon, a + lon])
+    B.faces(B.a(m), vs, fs, smooth=True)
+
+
+def spire(B, cx, cy, cz, r, h, m, seed, seg=7, lean=(0, 0)):
+    r2 = np.random.default_rng(seed)
+    rings = 5
+    vs = []
+    for k in range(rings + 1):
+        t = k / rings
+        rr = r * (1 - t) ** 1.15 * (0.85 + 0.3 * r2.random()) + 0.05
+        for i in range(seg):
+            a = 2 * math.pi * i / seg + r2.random() * 0.3
+            rj = rr * (0.7 + 0.5 * r2.random())
+            vs.append((cx + math.cos(a) * rj + lean[0] * t * h, cy + t * h + (r2.random() - 0.5) * 0.4 * h / rings, cz + math.sin(a) * rj + lean[1] * t * h))
+    fs = []
+    for k in range(rings):
+        for i in range(seg):
+            a, b = k * seg + i, k * seg + (i + 1) % seg
+            fs.append([a, b, b + seg, a + seg])
+    top = len(vs)
+    vs.append((cx + lean[0] * h, cy + h * 1.04, cz + lean[1] * h))
+    for i in range(seg):
+        fs.append([rings * seg + i, rings * seg + (i + 1) % seg, top])
+    B.faces(B.a(m), vs, fs, smooth=False)
+
+
+def disc(B, cx, cy, cz, r, m, seg=24, up=True, uv=True):
+    vs = [(cx, cy, cz)] + [(cx + math.cos(2 * math.pi * i / seg) * r, cy, cz + math.sin(2 * math.pi * i / seg) * r) for i in range(seg)]
+    fs, uvs = [], []
+    for i in range(seg):
+        f = [0, 1 + i, 1 + (i + 1) % seg] if not up else [0, 1 + (i + 1) % seg, 1 + i]
+        fs.append(f)
+        uvs.append([(0.5 + 0.5 * (math.cos(2 * math.pi * k / seg) if k >= 0 else 0), 0.5 + 0.5 * (math.sin(2 * math.pi * k / seg) if k >= 0 else 0)) for k in [(-1 if q == 0 else (q - 1)) for q in f]])
+    if uv:
+        uvs = [[(0.5, 0.5) if q == 0 else (0.5 + 0.5 * math.cos(2 * math.pi * (q - 1) / seg), 0.5 - 0.5 * math.sin(2 * math.pi * (q - 1) / seg)) for q in f] for f in fs]
+        B.faces(B.a(m), vs, fs, uvs=uvs)
+    else:
+        B.faces(B.a(m), vs, fs)
+
+
+def coin_mesh(B, cx, cy, cz, r, th, m_face, m_edge, yaw=0.0, pitch=0.0, seg=20):
+    """a ₿ coin: two textured faces + an edge band. Faces ±z before rotation."""
+    def P(x, y, z):
+        x, y, z = rot(x, y, z, yaw, pitch, 0)
+        return (cx + x, cy + y, cz + z)
+    for s in (1, -1):
+        vs = [P(0, 0, s * th / 2)] + [P(math.cos(2 * math.pi * i / seg) * r, math.sin(2 * math.pi * i / seg) * r, s * th / 2) for i in range(seg)]
+        fs, uvs = [], []
+        for i in range(seg):
+            f = [0, 1 + i, 1 + (i + 1) % seg] if s < 0 else [0, 1 + (i + 1) % seg, 1 + i]
+            fs.append(f)
+            uvs.append([(0.5, 0.5) if q == 0 else (0.5 + 0.5 * math.cos(2 * math.pi * (q - 1) / seg) * (-s), 0.5 + 0.5 * math.sin(2 * math.pi * (q - 1) / seg)) for q in f])
+        B.faces(B.a(m_face), vs, fs, uvs=uvs)
+    vs = []
+    for i in range(seg):
+        a = 2 * math.pi * i / seg
+        vs += [P(math.cos(a) * r, math.sin(a) * r, -th / 2), P(math.cos(a) * r, math.sin(a) * r, th / 2)]
+    fs = [[2 * i, 2 * ((i + 1) % seg), 2 * ((i + 1) % seg) + 1, 2 * i + 1] for i in range(seg)]
+    B.faces(B.a(m_edge), vs, fs)
+
+
+def capsule(B, p0, p1, r0, r1, m, seg=8, rings=3):
+    """tapered tube with rounded ends between p0 and p1 (fingers, arms)"""
+    p0, p1 = np.array(p0, float), np.array(p1, float)
+    ax = p1 - p0
+    ln = np.linalg.norm(ax)
+    ax /= ln
+    up = np.array([0, 1, 0]) if abs(ax[1]) < 0.9 else np.array([1, 0, 0])
+    u = np.cross(ax, up)
+    u /= np.linalg.norm(u)
+    v = np.cross(ax, u)
+    vs, fs = [], []
+    prof = []
+    for k in range(rings + 1):  # start cap
+        a = (math.pi / 2) * (1 - k / rings)
+        prof.append((-math.sin(a) * r0, math.cos(a) * r0))
+    for k in range(rings + 1):  # end cap
+        a = (math.pi / 2) * k / rings
+        prof.append((ln + math.sin(a) * r1, math.cos(a) * r1))
+    for (t, r) in prof:
+        c = p0 + ax * t
+        for i in range(seg):
+            a = 2 * math.pi * i / seg
+            vs.append(tuple(c + (u * math.cos(a) + v * math.sin(a)) * max(r, 0.001)))
+    for k in range(len(prof) - 1):
+        for i in range(seg):
+            a, b = k * seg + i, k * seg + (i + 1) % seg
+            fs.append([a, b, b + seg, a + seg])
+    B.faces(B.a(m), vs, fs, smooth=True)
+
+
+# ═════════════════════════ TERRAIN ═════════════════════════
+def build_terrain():
+    print('terrain')
+    M = scene()
+    rock = tex_rock()
+    grd = tex_ground()
+    M.add('rock', '#ffffff', rough=0.92, tex=rock, tile=9.0)
+    M.add('ground', '#ffffff', rough=0.95, tex=grd, tile=7.0)
+    B = Builder(M)
+    S = 1.0
+    H = {}
+
+    def hv(x, z):
+        k = (round(x / S), round(z / S))
+        if k not in H:
+            H[k] = L.height(x, z)
+        return H[k]
+    EPS = 0.0004
+    for (cx, cz) in sorted(L.CELLS):
+        for j in range(int(16 / S)):
+            for i in range(int(16 / S)):
+                x0, z0 = cx * 16 + i * S, cz * 16 + j * S
+                q = [(x0, z0), (x0 + S, z0), (x0 + S, z0 + S), (x0, z0 + S)]
+                ys = [hv(x, z) for x, z in q]
+                cl = lambda v, lo: min(max(v, lo + EPS), lo + 16 - EPS)
+                vs = [(cl(x, cx * 16), y, cl(z, cz * 16)) for (x, z), y in zip(q, ys)]
+                dy = max(ys) - min(ys)
+                m = 'rock' if dy > 0.75 * S else 'ground'
+                B.faces(B.a(m), vs, [[0, 3, 2, 1]], smooth=True)
+        B.emit(f'terrain_{cx}_{cz}')
+    finish('terrain')
+
+    print('crags')
+    M = scene()
+    M.add('rock', '#ffffff', rough=0.92, tex=rock, tile=6.0)
+    M.add('rockd', '#6a5a58', rough=0.95, tex=rock, tile=4.0)
+    BS = {}
+
+    def BP(cx, cz):
+        if (cx, cz) not in BS:
+            BS[(cx, cz)] = Builder(M)
+        return BS[(cx, cz)]
+    n = 0
+    tries = 0
+    placed = []
+    while n < 46 and tries < 6000:
+        tries += 1
+        x = rng.uniform(L.X0, L.X1)
+        z = rng.uniform(L.Z0, L.Z1)
+        if not L.owned(x, z):
+            continue
+        d = L.dist_out(x, z)
+        if d > 3.0:
+            continue
+        r = rng.uniform(1.6, 3.4)
+        if L.dist_out(x, z) < r * 0.1 or any(math.hypot(x - a, z - b) < 4.5 for a, b in placed):
+            continue
+        h = rng.uniform(5, 16) * (1.6 if z > 60 else 1.0)
+        y0 = L.height(x, z) - 1.5
+        if y0 + h > L.MAX_H - 3:
+            continue
+        # keep the whole spire inside ONE parcel (bounds are checked per mesh)
+        cx, cz = math.floor(x / 16), math.floor(z / 16)
+        room = min(x - cx * 16, cx * 16 + 16 - x, z - cz * 16, cz * 16 + 16 - z) - 0.1
+        r = min(r, room / 1.45)
+        if r < 0.9:
+            continue
+        spire(BP(cx, cz), x, y0, z, r, h, 'rock' if n % 3 else 'rockd', seed=int(tries))
+        placed.append((x, z))
+        n += 1
+    # boulders on the valley floor
+    k = 0
+    tries = 0
+    while k < 28 and tries < 5000:
+        tries += 1
+        x = rng.uniform(L.X0, L.X1)
+        z = rng.uniform(L.Z0, L.Z1)
+        if not L.owned(x, z):
+            continue
+        d = L.dist_out(x, z)
+        if d < L.CW - 0.5 or d > L.CW + 4:
+            continue
+        if math.hypot(x - L.TOWER[0], z - L.TOWER[1]) < L.OFFER_R + 3 or math.hypot(x - L.SPAWN[0], z - L.SPAWN[1]) < 8:
+            continue
+        if any(math.hypot(x - v['x'], z - v['z']) < 4 for v in L.VEINS):
+            continue
+        r = rng.uniform(0.7, 1.6)
+        cx, cz = math.floor(x / 16), math.floor(z / 16)
+        if min(x - cx * 16, cx * 16 + 16 - x, z - cz * 16, cz * 16 + 16 - z) < r * 1.7:
+            continue
+        blob(BP(cx, cz), x, L.ground(x, z) + r * 0.35, z, r * 1.2, r * 0.8, r, 'rock', seed=tries, rough=0.35, lon=9, lat=6)
+        k += 1
+    for (cx, cz), b in BS.items():
+        b.emit(f'crags_{cx}_{cz}')
+    finish('crags')
+
+
+# ═════════════════════════ VEINS ═════════════════════════
+def build_veins():
+    print('veins')
+    tex_coin()
+    rock = tpath('rock.jpg'), tpath('rock_n.jpg')
+    M = scene()
+    M.add('vrock', '#ffffff', rough=0.85, tex=rock, tile=2.5)
+    M.add('quartz', '#FFC23A', metal=0.6, rough=0.25, emit='#FF9A10', strength=2.2)
+    M.add('coinf', '#ffffff', metal=0.7, rough=0.3, tex=tpath('coin.png'), emit_tex=True, strength=1.4, tile=None, clip=True)
+    M.add('coine', '#E6A21E', metal=1.0, rough=0.3, emit='#FF9A10', strength=0.6)
+    M.add('ore', '#3A2A1E', rough=0.6, emit='#FF8A10', strength=0.5)
+    B = Builder(M)
+    # the lump: faces +z (into the valley). Origin = foot centre.
+    blob(B, 0, 1.0, -0.2, 1.7, 1.45, 1.2, 'vrock', seed=3, rough=0.3, lon=14, lat=9, flat_bottom=-0.3)
+    blob(B, -1.0, 0.5, 0.25, 0.8, 0.7, 0.7, 'vrock', seed=5, rough=0.35, lon=9, lat=6, flat_bottom=-0.3)
+    blob(B, 1.1, 0.4, 0.3, 0.7, 0.55, 0.6, 'ore', seed=6, rough=0.4, lon=9, lat=6, flat_bottom=-0.3)
+    # gold quartz crystals bursting out
+    for (x, y, z, s, yaw, pitch) in [(-0.4, 1.8, 0.75, 0.55, 20, 30), (0.5, 1.4, 0.95, 0.45, -30, 40), (0.0, 2.3, 0.4, 0.4, 0, 15),
+                                     (-1.1, 1.0, 0.85, 0.35, 50, 45), (1.0, 0.9, 0.9, 0.38, -40, 55), (0.2, 0.6, 1.15, 0.3, 10, 70)]:
+        vs = []
+        for (px, py, pz) in [(0, s * 2.2, 0), (0, -s * 0.4, 0), (s * 0.45, s * 0.5, 0), (0, s * 0.5, s * 0.45), (-s * 0.45, s * 0.5, 0), (0, s * 0.5, -s * 0.45)]:
+            px, py, pz = rot(px, py, pz, yaw, pitch, 0)
+            vs.append((x + px, y + py, z + pz))
+        B.faces(B.a('quartz'), vs, [[0, 2, 3], [0, 3, 4], [0, 4, 5], [0, 5, 2], [1, 3, 2], [1, 4, 3], [1, 5, 4], [1, 2, 5]])
+    # embedded ₿ coins
+    for (x, y, z, r, yaw, pitch) in [(-0.75, 1.35, 1.0, 0.32, 15, -10), (0.35, 1.95, 0.95, 0.28, -10, -25), (0.85, 1.25, 1.05, 0.25, -25, 5),
+                                     (-0.2, 0.75, 1.25, 0.3, 5, 10), (-1.35, 0.55, 0.95, 0.22, 35, 0)]:
+        coin_mesh(B, x, y, z, r, 0.06, 'coinf', 'coine', yaw=yaw, pitch=pitch)
+    B.emit('vein')
+    finish('vein')
+
+    M = scene()
+    tex_glow('glow_gold.png', '#FFB020', power=2.2)
+    M.add('g', '#ffffff', tex=tpath('glow_gold.png'), emit_tex=True, strength=3.0, tile=None)
+    B = Builder(M)
+    import fxlib  # noqa
+    fxlib.cross3(B, 3.4, 'g')
+    B.emit('veing')
+    finish('vein_glow')
+
+    M = scene()
+    M.add('coinf', '#ffffff', metal=0.7, rough=0.3, tex=tpath('coin.png'), emit_tex=True, strength=1.6, tile=None, clip=True)
+    M.add('coine', '#E6A21E', metal=1.0, rough=0.3, emit='#FF9A10', strength=0.8)
+    B = Builder(M)
+    coin_mesh(B, 0, 0, 0, 0.2, 0.04, 'coinf', 'coine')
+    B.emit('coin')
+    finish('coin')
+
+
+# ═════════════════════════ TOWER ═════════════════════════
+SLICES = 10  # floors per storey
+
+
+def slice_module(B, k, wall, band, cap, seg=32, arches=16):
+    """slice k of a storey: unit radius, height 1 (the scene scales it to the storey radius × floor height).
+    The wall's v runs k/10 … (k+1)/10 of the arcade texture, so ten slices make one storey of arches."""
+    v0, v1 = k / SLICES, (k + 1) / SLICES
+    tiles = arches // 2
+    for i in range(seg):
+        a0, a1 = 2 * math.pi * i / seg, 2 * math.pi * (i + 1) / seg
+        u0, u1 = tiles * i / seg, tiles * (i + 1) / seg
+        p0, p1 = (math.cos(a0), math.sin(a0)), (math.cos(a1), math.sin(a1))
+        B.quad((p1[0], 0, p1[1]), (p0[0], 0, p0[1]), (p0[0], 1, p0[1]), (p1[0], 1, p1[1]), wall, uv=((u1, v0), (u0, v0), (u0, v1), (u1, v1)))
+    # pilasters between the arches
+    for j in range(arches):
+        a = 2 * math.pi * (j + 0.5) / arches + 2 * math.pi / arches * 0.5
+        a = 2 * math.pi * j / arches
+        c, s_ = math.cos(a), math.sin(a)
+        B.box(c * 1.012, 0.5, s_ * 1.012, 0.035, 1.0, 0.055, band, yaw=-math.degrees(a) + 90)
+    if k == 0:  # plinth
+        B.cyl(0, 0, 0, 1.03, 0.45, band, seg=seg, caps=False)
+    if k == SLICES - 1:  # cornice + the terrace ledge on top
+        B.cyl(0, 0.45, 0, 1.03, 0.25, band, seg=seg, r_top=1.075, caps=False)
+        B.cyl(0, 0.7, 0, 1.075, 0.3, band, seg=seg, caps=False)
+        vs = [(0, 1.0, 0)] + [(math.cos(2 * math.pi * i / seg) * 1.075, 1.0, math.sin(2 * math.pi * i / seg) * 1.075) for i in range(seg)]
+        B.faces(B.a(cap), vs, [[0, 1 + (i + 1) % seg, 1 + i] for i in range(seg)])
+        # little merlons on the terrace rim
+        for j in range(arches * 2):
+            a = 2 * math.pi * j / (arches * 2)
+            B.box(math.cos(a) * 1.06, 1.09, math.sin(a) * 1.06, 0.03, 0.18, 0.03, band)
+
+
+def tower_mats(i):
+    name, wall, mortar, glow, es, metal, rough = TIERS[i]
+    col, emi, nrm = tex_tier(i)
+    M = scene()
+    m = bpy.data.materials.new(f'wall_{i:02d}')
+    m.use_nodes = True
+    nt = m.node_tree
+    bs = nt.nodes.get('Principled BSDF')
+    bs.inputs['Metallic'].default_value = metal
+    bs.inputs['Roughness'].default_value = rough
+    tn = nt.nodes.new('ShaderNodeTexImage')
+    tn.image = bpy.data.images.load(col)
+    nt.links.new(tn.outputs['Color'], bs.inputs['Base Color'])
+    if es > 0:
+        te = nt.nodes.new('ShaderNodeTexImage')
+        te.image = bpy.data.images.load(emi)
+        nt.links.new(te.outputs['Color'], bs.inputs['Emission Color'])
+        bs.inputs['Emission Strength'].default_value = es
+    ni = bpy.data.images.load(nrm)
+    ni.colorspace_settings.name = 'Non-Color'
+    nn = nt.nodes.new('ShaderNodeTexImage')
+    nn.image = ni
+    nm = nt.nodes.new('ShaderNodeNormalMap')
+    nt.links.new(nn.outputs['Color'], nm.inputs['Color'])
+    nt.links.new(nm.outputs['Normal'], bs.inputs['Normal'])
+    m.use_backface_culling = False
+    M.m['wall'] = m
+    M.tile['wall'] = None
+    trim = '#FFD45A' if name in ('gold', 'god') else ('#E8FFFF' if name == 'diamond' else mortar)
+    M.add(f'band_{i:02d}', trim, metal=min(1, metal + 0.2), rough=max(0.15, rough - 0.2), emit=trim if es >= 1.5 else None, strength=es * 0.35)
+    M.add(f'cap_{i:02d}', wall, metal=metal, rough=rough)
+    return M
+
+
+def export_sep(path):
+    kw = dict(filepath=path, export_format='GLTF_SEPARATE', export_texture_dir='tex', export_yup=True, export_apply=True,
+              export_image_format='AUTO', export_jpeg_quality=85, export_cameras=False, export_animations=False)
+    bpy.ops.export_scene.gltf(**kw)
+
+
+def build_tower():
+    print('tower')
+    tdir = os.path.join(C.MODELS, 'tower')
+    os.makedirs(tdir, exist_ok=True)
+    for i in range(len(TIERS)):
+        for k in range(SLICES):
+            M = tower_mats(i)
+            B = Builder(M)
+            slice_module(B, k, 'wall', f'band_{i:02d}', f'cap_{i:02d}')
+            B.emit('s')
+            export_sep(os.path.join(tdir, f't{i:02d}_{k}.gltf'))
+        REPORT[f'tower_t{i:02d}'] = {'tris': tri_count(), 'kb': 0}
+    print('  slices', len(os.listdir(tdir)), 'files; tris/slice', tri_count())
+
+    # podium + offering mosaic + braziers
+    M = scene()
+    stone = C.tex_stone('podium.jpg', base=(0.55, 0.48, 0.40), seed=77, rows=6)
+    M.add('stone', '#ffffff', rough=0.8, tex=stone, tile=3.0)
+    M.add('gold', '#E8B43A', metal=1.0, rough=0.25, emit='#FF9A10', strength=0.35)
+    M.add('mosaic', '#3A2A20', rough=0.7)
+    M.add('flame', '#ffffff', tex=tex_glow('flame.png', '#FF8A20', power=1.6), emit_tex=True, strength=3, tile=None)
+    M.add('coinf', '#ffffff', metal=0.7, rough=0.3, tex=tpath('coin.png'), emit_tex=True, strength=1.4, tile=None, clip=True)
+    M.add('coine', '#E6A21E', metal=1.0, rough=0.3, emit='#FF9A10', strength=0.6)
+    B = Builder(M)
+    tx, tz = L.TOWER
+    R0 = L.TOWER_R0
+    B.cyl(tx, 0, tz, R0 + 0.9, L.PODIUM_H, 'stone', seg=32)
+    B.cyl(tx, L.PODIUM_H - 0.12, tz, R0 + 1.1, 0.14, 'gold', seg=32)
+    # mosaic ring (where you stand to offer) with gold spokes
+    B.ring(tx, 0.0, tz, R0 + 0.9, L.OFFER_R, 0.05, 'mosaic', seg=40)
+    B.ring(tx, 0.02, tz, L.OFFER_R - 0.25, L.OFFER_R, 0.06, 'gold', seg=40)
+    for k in range(16):
+        a = 2 * math.pi * k / 16
+        c, s = math.cos(a), math.sin(a)
+        r0, r1 = R0 + 1.0, L.OFFER_R - 0.3
+        w = 0.12
+        B.quad((tx + c * r0 - s * w, 0.06, tz + s * r0 + c * w), (tx + c * r1 - s * w, 0.06, tz + s * r1 + c * w),
+               (tx + c * r1 + s * w, 0.06, tz + s * r1 - c * w), (tx + c * r0 + s * w, 0.06, tz + s * r0 - c * w), 'gold')
+    # 4 ₿ braziers at the cardinal points
+    for k in range(4):
+        a = math.pi / 4 + k * math.pi / 2
+        bx, bz = tx + math.cos(a) * (R0 + 2.2), tz + math.sin(a) * (R0 + 2.2)
+        B.cyl(bx, 0, bz, 0.42, 1.1, 'stone', seg=10, r_top=0.3)
+        B.cyl(bx, 1.1, bz, 0.35, 0.3, 'gold', seg=12, r_top=0.6)
+        B.billboard_cross(bx, 1.3, bz, 1.0, 1.4, 'flame', n=3)
+        coin_mesh(B, bx, 2.7, bz, 0.35, 0.06, 'coinf', 'coine', yaw=math.degrees(-a) + 90)
+    B.emit('podium')
+    finish('podium')
+
+    # scaffold (unit: r = 1, h = 1)
+    M = scene()
+    M.add('wood', '#7A5634', rough=0.9)
+    M.add('rope', '#C9A46A', rough=0.9)
+    B = Builder(M)
+    for k in range(12):
+        a = 2 * math.pi * k / 12
+        x, z = math.cos(a) * 1.08, math.sin(a) * 1.08
+        B.box(x, 0.5, z, 0.025, 1.0, 0.025, 'wood')
+    for y in (0.3, 0.75):
+        for k in range(12):
+            a0, a1 = 2 * math.pi * k / 12, 2 * math.pi * (k + 1) / 12
+            x0, z0, x1, z1 = math.cos(a0) * 1.08, math.sin(a0) * 1.08, math.cos(a1) * 1.08, math.sin(a1) * 1.08
+            mx, mz = (x0 + x1) / 2, (z0 + z1) / 2
+            B.box(mx, y, mz, 0.02, 0.02, math.hypot(x1 - x0, z1 - z0), 'wood', yaw=-math.degrees(math.atan2(z1 - z0, x1 - x0)) + 90)
+    B.emit('scaffold')
+    finish('scaffold')
+
+    # crown beacon (unit: sits on top of the highest floor, r = 1)
+    M = scene()
+    M.add('gold', '#F2C14E', metal=1.0, rough=0.2, emit='#FFB020', strength=0.8)
+    M.add('fire', '#ffffff', tex=tex_glow('beacon.png', '#FFE7A0', power=1.4), emit_tex=True, strength=5, tile=None)
+    B = Builder(M)
+    B.cyl(0, 0, 0, 0.9, 0.18, 'gold', seg=16, r_top=1.0)
+    for k in range(8):
+        a = 2 * math.pi * k / 8
+        spire(B, math.cos(a) * 0.82, 0.15, math.sin(a) * 0.82, 0.12, 0.9, 'gold', seed=k, seg=5)
+    B.billboard_cross(0, 0.1, 0, 1.6, 2.2, 'fire', n=3)
+    B.emit('crown')
+    finish('crown')
+
+
+# ═════════════════════════ THE GOD ═════════════════════════
+K = 1 / 0.5707  # metaball radius for a wanted surface radius (stiffness 2)
+
+
+class Meta:
+    """metaball sculpting in DCL coordinates → decimated triangle mesh pushed into a Builder"""
+
+    def __init__(self, name, res=0.55):
+        self.d = bpy.data.metaballs.new(name)
+        self.d.resolution = res
+        self.d.render_resolution = res
+        self.o = bpy.data.objects.new(name, self.d)
+        bpy.context.scene.collection.objects.link(self.o)
+
+    def ball(self, p, r, neg=False, stiff=2.0):
+        e = self.d.elements.new(type='BALL')
+        e.co = C.to_b(p)
+        e.radius = r * K
+        e.stiffness = stiff
+        e.use_negative = neg
+        return e
+
+    def ell(self, p, r, sx, sy, sz, yaw=0.0, pitch=0.0, roll=0.0, neg=False):
+        from mathutils import Euler
+        e = self.d.elements.new(type='ELLIPSOID')
+        e.co = C.to_b(p)
+        e.radius = r * K
+        e.size_x, e.size_y, e.size_z = sx, sz, sy  # DCL x→B X, DCL z→B Y, DCL y→B Z
+        e.rotation = Euler((math.radians(pitch), math.radians(roll), math.radians(-yaw)), 'XYZ').to_quaternion()
+        e.use_negative = neg
+        return e
+
+    def cap(self, p0, p1, r, neg=False):
+        from mathutils import Vector
+        a, b = Vector(C.to_b(p0)), Vector(C.to_b(p1))
+        e = self.d.elements.new(type='CAPSULE')
+        e.co = (a + b) / 2
+        e.radius = r * K
+        e.size_x = (b - a).length / 2
+        e.rotation = Vector((1, 0, 0)).rotation_difference((b - a).normalized())
+        e.use_negative = neg
+        return e
+
+    def to(self, B, m, ratio=0.3, offset=(0, 0, 0)):
+        dg = bpy.context.evaluated_depsgraph_get()
+        me = bpy.data.meshes.new_from_object(self.o.evaluated_get(dg))
+        tmp = bpy.data.objects.new(self.o.name + '_m', me)
+        bpy.context.scene.collection.objects.link(tmp)
+        mod = tmp.modifiers.new('dec', 'DECIMATE')
+        mod.ratio = ratio
+        dg = bpy.context.evaluated_depsgraph_get()
+        me2 = tmp.evaluated_get(dg).to_mesh()
+        vs = [(-v.co.x - offset[0], v.co.z - offset[1], -v.co.y - offset[2]) for v in me2.vertices]
+        fs = [list(p.vertices) for p in me2.polygons]
+        B.faces(B.a(m), vs, fs, smooth=True)
+        n = len(fs)
+        bpy.data.objects.remove(tmp)
+        bpy.data.objects.remove(self.o)
+        return n
+
+
+def build_god():
+    print('god')
+    marble = C.tex_marble('marble.jpg', (0.74, 0.70, 0.66), (0.80, 0.52, 0.12), seed=4, sharp=10.0)
+    gx, gz = L.GOD
+    NECK = (gx, 47.0, gz - 1.5)
+
+    def mats():
+        M = scene()
+        M.add('skin', '#ffffff', metal=0.1, rough=0.42, tex=marble, tile=9.0)
+        M.add('gold', '#F2B53A', metal=1.0, rough=0.22, emit='#FF9A10', strength=0.25)
+        M.add('cloth', '#4A1E6E', metal=0.2, rough=0.55)
+        M.add('dark', '#0A0608', rough=0.9)
+        M.add('halo', '#ffffff', tex=tex_glow('halo.png', '#FFD36A', ring=True, n=512), emit_tex=True, strength=4, tile=None)
+        return M
+
+    # ── body: torso rising from the mountain behind, arms leaning on the ridges ──
+    M = mats()
+    B = Builder(M)
+    S = Meta('Body', res=0.9)
+    S.ell((gx, 6, gz + 0.5), 9.5, 1.0, 1.4, 0.75)            # hips / waist (buried in the ridge)
+    S.ell((gx, 18, gz), 10.5, 1.0, 1.15, 0.7)               # abdomen
+    S.ell((gx, 30, gz), 13.0, 1.05, 0.95, 0.62)             # rib cage
+    for sx in (-1, 1):
+        S.ell((gx + sx * 6.2, 33.0, gz - 5.0), 5.2, 1.15, 0.8, 0.55, yaw=sx * 12)   # pecs
+        S.ball((gx + sx * 14.5, 38.5, gz), 6.2)                                      # deltoids
+        S.ell((gx + sx * 7.5, 41.5, gz + 1.0), 5.0, 1.4, 0.6, 0.9)                  # trapezius
+        S.ell((gx + sx * 3.2, 22.0, gz - 5.6), 2.4, 1.0, 0.75, 0.5)                 # abs
+        S.ell((gx + sx * 3.2, 17.0, gz - 5.4), 2.3, 1.0, 0.75, 0.5)
+        sh = (gx + sx * 16.0, 37.0, gz)
+        el = (gx + sx * 20.5, 20.0, gz - 3.5)
+        wr = (gx + sx * 22.5, 9.5, gz - 11.5)
+        S.cap(sh, el, 4.6)
+        S.ell(((sh[0] + el[0]) / 2, (sh[1] + el[1]) / 2 + 1, gz - 1.2), 3.4, 1, 1.6, 1)  # biceps
+        S.cap(el, wr, 3.7)
+        # hand: palm + fingers draped over the ridge towards the valley (-z)
+        hp = (wr[0], wr[1] - 0.8, wr[2] - 3.0)
+        S.ell(hp, 3.0, 1.15, 0.5, 1.2)
+        for f in range(4):
+            fx = hp[0] + (f - 1.5) * 1.45 * (1 if sx > 0 else -1)
+            k1 = (fx, hp[1] + 0.2, hp[2] - 2.6)
+            k2 = (fx, hp[1] - 0.8, hp[2] - 5.0 + abs(f - 1.5) * 0.4)
+            k3 = (fx, hp[1] - 3.4, hp[2] - 5.6 + abs(f - 1.5) * 0.4)
+            S.cap(k1, k2, 0.72)
+            S.cap(k2, k3, 0.6)
+        tb = (hp[0] - sx * 2.6, hp[1], hp[2] - 0.2)
+        S.cap(tb, (hp[0] - sx * 3.6, hp[1] - 1.6, hp[2] - 2.8), 0.78)
+    S.cap((gx, 40, gz), (gx, 47.5, gz - 1.4), 4.2)           # neck base
+    n = S.to(B, 'skin', ratio=0.22)
+    print('   body tris', n)
+    # gold armour: pauldrons, collar, bracers, belt
+    for sx in (-1, 1):
+        blob(B, gx + sx * 15.2, 41.0, gz, 7.4, 4.0, 7.0, 'gold', seed=20 + sx, rough=0.05, lon=16, lat=8)
+        for k in range(3):
+            B.ring(gx + sx * (16.6 + k * 0.9), 37.8 - k * 2.2, gz, 0.1, 7.0 - k * 0.6, 0.9, 'gold', seg=18)
+        el = (gx + sx * 20.5, 20.0, gz - 3.5)
+        wr = (gx + sx * 22.5, 9.5, gz - 11.5)
+        for t in (0.45, 0.62, 0.8):
+            c = [el[i] + (wr[i] - el[i]) * t for i in range(3)]
+            B.ring(c[0], c[1] - 0.6, c[2], 0.1, 3.9 - t * 1.2, 1.2, 'gold', seg=14)
+    ering(B, gx, 44.0, gz, 4.0, 11.5, 1.2, 'gold', seg=28, kz=0.62)
+    ering(B, gx, 45.2, gz, 3.6, 8.0, 0.8, 'gold', seg=28, kz=0.7)
+    for k in range(9):  # collar medallions
+        a = math.pi * (0.15 + 0.7 * k / 8)
+        coin_mesh(B, gx - math.cos(a) * 9.6, 43.6, gz - math.sin(a) * 6.4, 1.0, 0.25, 'gold', 'gold', yaw=math.degrees(-a) + 90, pitch=-25)
+    ering(B, gx, 9.5, gz + 0.3, 0.1, 13.6, 2.6, 'gold', seg=28, kz=0.62)  # belt
+    ering(B, gx, 12.6, gz + 0.3, 0.1, 12.8, 0.8, 'gold', seg=28, kz=0.62)
+    # a royal sash
+    for k in range(14):
+        t = k / 13
+        x = gx + 11 - 22 * t
+        y = 41 - 30 * t
+        B.box(x, y, gz - 7.4 + abs(t - 0.5) * 2.2, 3.2, 3.0, 0.5, 'cloth', roll=-52, pitch=-6)
+    # halo behind the head
+    hy, rr, hz = 59.0, 15.0, gz + 6.5
+    B.quad((gx + rr, hy - rr, hz), (gx - rr, hy - rr, hz), (gx - rr, hy + rr, hz), (gx + rr, hy + rr, hz), 'halo')
+    B.quad((gx - rr, hy - rr, hz + 0.05), (gx + rr, hy - rr, hz + 0.05), (gx + rr, hy + rr, hz + 0.05), (gx - rr, hy + rr, hz + 0.05), 'halo')
+    B.emit('god')
+    finish('god_body')
+
+    # ── head (authored relative to the neck pivot; faces -z) ──
+    M = mats()
+    B = Builder(M)
+    H = Meta('Head', res=0.32)
+    H.cap((0, -1.5, 0.2), (0, 3.5, 0.3), 3.6)                         # neck
+    H.ell((0, 10.0, 0.4), 6.0, 0.9, 1.08, 1.0)                       # cranium
+    H.ell((0, 6.2, -2.6), 4.0, 0.95, 0.9, 0.85)                      # jaw / chin
+    H.ell((0, 4.4, -4.6), 1.9, 1.15, 0.85, 0.7)                      # chin tip
+    for sx in (-1, 1):
+        H.ell((sx * 3.0, 8.0, -4.2), 2.0, 1.0, 0.75, 0.8)             # cheekbones
+        H.ell((sx * 5.6, 8.8, 0.4), 1.3, 0.5, 1.4, 0.9)               # ears
+        H.ell((sx * 2.2, 10.0, -5.6), 1.25, 1.3, 0.85, 0.9, neg=True) # eye sockets
+    H.ell((0, 11.3, -5.0), 2.1, 2.5, 0.42, 0.8)                      # brow ridge
+    H.cap((0, 10.4, -5.9), (0, 7.6, -7.3), 0.95)                     # nose bridge → tip
+    H.ell((0, 7.4, -7.0), 1.1, 1.35, 0.7, 0.8)                       # nostrils
+    H.ell((0, 5.6, -6.0), 1.3, 1.6, 0.42, 0.6)                       # lips
+    n = H.to(B, 'skin', ratio=0.3)
+    print('   head tris', n)
+    # flowing golden beard + hair
+    Bd = Meta('Beard', res=0.38)
+    for k in range(9):
+        x = (k - 4) * 0.95
+        Bd.cap((x * 1.2, 6.3, -5.0 + abs(k - 4) * 0.55), (x * 0.9, 0.2 - (4 - abs(k - 4)) * 0.6, -5.4 + abs(k - 4) * 0.4), 0.95)
+    Bd.ell((0, 6.0, -4.2), 3.6, 1.3, 0.6, 0.8)
+    for k in range(9):  # hair sweeping back over the shoulders
+        a = math.pi * (0.05 + 0.9 * k / 8)
+        x, z = -math.cos(a) * 5.4, -math.sin(a) * 4.0 + 4.0
+        Bd.cap((x, 14.0, z - 1.0), (x * 1.35, 3.0, z + 2.2), 1.0)
+    Bd.to(B, 'gold', ratio=0.3)
+    # eyes (dark pits; the glowing eyes are their own models)
+    for sx in (-1, 1):
+        blob(B, sx * 2.2, 10.0, -4.95, 1.1, 0.7, 0.4, 'dark', seed=50 + sx, rough=0.0, lon=10, lat=6)
+    # crown of rays
+    B.ring(0, 15.0, 0.4, 5.3, 6.4, 1.3, 'gold', seg=28)
+    for k in range(13):
+        a = math.pi * (0.04 + 0.92 * k / 12)
+        x, z = -math.cos(a) * 5.9, -math.sin(a) * 5.7 + 0.4
+        spire(B, x, 16.0, z, 0.6, 5.5 + (4 if k == 6 else 0) - abs(k - 6) * 0.35, 'gold', seed=70 + k, seg=5, lean=(x * 0.025, z * 0.02))
+    B.emit('head')
+    finish('god_head')
+
+    # ── eyes (relative to the neck pivot) ──
+    for name, col, s in (('god_eyes', '#FFE9A0', 7.0), ('god_eyes_red', '#FF2414', 10.0)):
+        M = scene()
+        M.add('eye', col, emit=col, strength=s)
+        M.add('glow', '#ffffff', tex=tex_glow(f'{name}.png', col, power=1.8), emit_tex=True, strength=4, tile=None)
+        B = Builder(M)
+        for sx in (-1, 1):
+            blob(B, sx * 2.2, 10.0, -5.2, 0.85, 0.5, 0.35, 'eye', seed=80, rough=0.0, lon=10, lat=6)
+            B.quad((sx * 2.2 + 2.2, 10.0 - 2.2, -5.9), (sx * 2.2 - 2.2, 10.0 - 2.2, -5.9), (sx * 2.2 - 2.2, 10.0 + 2.2, -5.9), (sx * 2.2 + 2.2, 10.0 + 2.2, -5.9), 'glow')
+        B.emit('eyes')
+        finish(name)
+
+    # ── the hand that comes for you (palm down, fingers towards -z; origin = palm centre) ──
+    for name, closed in (('god_hand', False), ('god_fist', True)):
+        M = mats()
+        B = Builder(M)
+        Hm = Meta('Hand', res=0.18)
+        Hm.ell((0, 0, 0), 2.2, 1.1, 0.45, 1.15)
+        for f in range(4):
+            fx = (f - 1.5) * 1.05
+            if closed:
+                k1, k2, k3 = (fx, -0.1, -2.2), (fx, -1.5, -3.0), (fx, -2.4, -1.6)
+            else:
+                k1, k2, k3 = (fx, -0.1, -2.2), (fx * 1.2, -0.7, -4.4 + abs(f - 1.5) * 0.3), (fx * 1.3, -1.9, -5.6 + abs(f - 1.5) * 0.3)
+            Hm.cap(k1, k2, 0.55)
+            Hm.cap(k2, k3, 0.46)
+        Hm.cap((2.1, -0.1, -0.6), (1.3, -2.1, -2.2) if closed else (3.6, -1.0, -2.4), 0.6)
+        Hm.cap((0, 0.1, 1.6), (0, 0.6, 5.0), 1.7)  # wrist
+        Hm.to(B, 'skin', ratio=0.35)
+        B.ring(0, -0.3, 3.6, 0.1, 2.1, 1.4, 'gold', seg=16)
+        B.emit('hand')
+        finish(name)
+    return NECK
+
+
+# ═════════════════════════ BAGS ═════════════════════════
+BAGS = [
+    # name, cloth colour, style, emissive
+    ('tattered', '#8A7458', 'sack', None),
+    ('burlap', '#B89A62', 'sack', None),
+    ('leather', '#6E4426', 'pouch', None),
+    ('satchel', '#5A3A22', 'satchel', None),
+    ('iron', '#4A3A2C', 'banded', None),
+    ('bronze', '#8C5A2B', 'box', None),
+    ('silver', '#9AA4AE', 'chest', None),
+    ('golden', '#E2AE38', 'hoard', '#FFB020'),
+    ('dragon', '#5A1E1A', 'dragon', '#FF5A20'),
+    ('celestial', '#1C2A6A', 'celestial', '#7FB8FF'),
+    ('god', '#FFF6E6', 'god', '#FFE29A'),
+]
+
+
+def build_bags():
+    print('bags')
+    for i, (name, col, style, glow) in enumerate(BAGS):
+        M = scene()
+        cloth = tex_cloth(f'bag_{i:02d}.jpg', col, seed=200 + i, weave=40 if style in ('sack', 'pouch') else 18, patch=(style == 'sack' and i == 0), stars=(style == 'celestial'))
+        M.add('cloth', '#ffffff', metal=0.6 if style in ('box', 'chest', 'hoard', 'god') else 0.0, rough=0.85 if i < 5 else 0.4, tex=cloth, tile=0.6,
+              emit=glow, strength=0.25 if glow else 0.0)
+        M.add('band', '#3A3A3E' if i < 6 else ('#D9DEE4' if i == 6 else '#F2C14E'), metal=1.0, rough=0.3, emit=glow, strength=0.6 if glow else 0.0)
+        M.add('rope', '#C9A46A', rough=0.9)
+        M.add('coinf', '#ffffff', metal=0.7, rough=0.3, tex=tpath('coin.png'), emit_tex=True, strength=1.2, tile=None, clip=True)
+        M.add('coine', '#E6A21E', metal=1.0, rough=0.3, emit='#FF9A10', strength=0.6)
+        if glow:
+            M.add('aura', '#ffffff', tex=tex_glow(f'bagglow_{i}.png', glow, power=2.0), emit_tex=True, strength=2.5, tile=None)
+        B = Builder(M)
+        s = 0.42 + i * 0.012
+        if style in ('sack', 'pouch', 'satchel', 'banded', 'hoard', 'dragon', 'celestial', 'god'):
+            blob(B, 0, 0, 0, s * 1.0, s * 1.05, s * 0.8, 'cloth', seed=300 + i, rough=0.18 if i < 2 else 0.1, lon=14, lat=10)
+            # neck + tie
+            B.cyl(0, s * 0.85, 0, s * 0.28, s * 0.35, 'cloth', seg=10, r_top=s * 0.42)
+            B.ring(0, s * 0.92, 0, s * 0.26, s * 0.33, s * 0.08, 'rope', seg=12)
+            if style == 'satchel':
+                B.box(0, s * 0.1, -s * 0.82, s * 1.4, s * 0.12, s * 0.1, 'rope')
+                B.box(0, s * 0.35, s * 0.6, s * 0.9, s * 0.6, s * 0.16, 'cloth', pitch=10)
+            if style in ('banded', 'hoard', 'god', 'dragon'):
+                for y in (-0.35, 0.3):
+                    B.ring(0, s * y, 0, s * 0.98 * math.cos(y), s * 1.06 * math.cos(y), s * 0.1, 'band', seg=18)
+            if style == 'dragon':
+                for k in range(6):
+                    a = k * math.pi / 3
+                    spire(B, math.cos(a) * s * 0.7, s * 0.55, math.sin(a) * s * 0.55, s * 0.12, s * 0.45, 'band', seed=k, seg=4, lean=(math.cos(a) * 0.4, math.sin(a) * 0.4))
+            if style == 'god':
+                for sx in (-1, 1):  # little wings
+                    for k in range(4):
+                        B.box(sx * (s * 0.95 + k * s * 0.18), s * (0.3 - k * 0.08), -s * 0.1, s * 0.18, s * (0.9 - k * 0.15), s * 0.04, 'band', roll=sx * (25 + k * 8))
+        else:  # box / chest
+            B.box(0, -s * 0.1, 0, s * 1.7, s * 1.1, s * 1.2, 'cloth')
+            B.box(0, s * 0.55, 0, s * 1.78, s * 0.25, s * 1.28, 'band')
+            for x in (-0.6, 0.6):
+                B.box(x * s, -s * 0.1, 0, s * 0.12, s * 1.16, s * 1.26, 'band')
+        # coins spilling from the top
+        for k in range(6 + i):
+            a = k * 2.4
+            r = s * 0.25 * math.sqrt(k / (6 + i)) + 0.02
+            coin_mesh(B, math.cos(a) * r, s * (1.18 if style not in ('box', 'chest') else 0.75) + 0.02 * k, math.sin(a) * r, s * 0.16, 0.025, 'coinf', 'coine', yaw=k * 40, pitch=70 + k * 7)
+        if glow:
+            import fxlib  # noqa
+            B2 = B
+            h = s * 2.6
+            B2.quad((h, -h, 0), (-h, -h, 0), (-h, h, 0), (h, h, 0), 'aura')
+        B.emit('bag')
+        finish(f'bag_{i:02d}')
+
+
+# ═════════════════════════ FX ═════════════════════════
+def build_fx():
+    print('fx')
+    import fxlib  # noqa
+    M = scene()
+    M.add('g', '#ffffff', tex=tex_glow('spark.png', '#FFC23A', power=3.0), emit_tex=True, strength=5, tile=None)
+    B = Builder(M)
+    fxlib.cross3(B, 1.0, 'g')
+    for k in range(6):
+        a = k * math.pi / 3
+        x, y, z = math.cos(a) * 0.45, (k % 2) * 0.3 - 0.1, math.sin(a) * 0.45
+        B.quad((x - 0.12, y - 0.12, z), (x + 0.12, y - 0.12, z), (x + 0.12, y + 0.12, z), (x - 0.12, y + 0.12, z), 'g')
+    B.emit('spark')
+    finish('fx_spark')
+
+    M = scene()
+    M.add('r', '#ffffff', tex=tex_glow('ring.png', '#FFC23A', ring=True, n=512), emit_tex=True, strength=4, tile=None)
+    B = Builder(M)
+    fxlib.flat(B, 2, 2, 'r', y=0.05)
+    B.emit('ring')
+    finish('fx_ring')
+
+    M = scene()
+    M.add('p', '#ffffff', tex=tex_band('pillar.png', '#FFE7A0'), emit_tex=True, strength=4, tile=None)
+    B = Builder(M)
+    fxlib.open_cyl(B, 1.0, 1.0, 'p', seg=20)
+    B.emit('pillar')
+    finish('fx_pillar')
+
+    # the god's gaze: a red cone from the eyes (unit length along +z, radius 1 at the far end)
+    M = scene()
+    M.add('b', '#ffffff', tex=tex_band('beam.png', '#FF3020'), emit_tex=True, strength=3, tile=None)
+    B = Builder(M)
+    seg = 14
+    for i in range(seg):
+        a0, a1 = 2 * math.pi * i / seg, 2 * math.pi * (i + 1) / seg
+        B.quad((0, 0, 0), (0, 0, 0), (math.cos(a1), math.sin(a1), 1), (math.cos(a0), math.sin(a0), 1), 'b', uv=((0.5, 1), (0.5, 1), (1, 0), (0, 0)))
+    B.emit('beam')
+    finish('fx_beam')
+
+
+PARTS = {'terrain': build_terrain, 'veins': build_veins, 'tower': build_tower, 'god': build_god, 'bags': build_bags, 'fx': build_fx}
+
+if __name__ == '__main__':
+    want = sys.argv[1:] or list(PARTS)
+    L.write_ts()
+    if 'veins' not in want and not os.path.exists(tpath('coin.png')):
+        tex_coin()
+    for p in want:
+        PARTS[p]()
+    rp = os.path.join(HERE, 'report.json')
+    old = json.load(open(rp)) if os.path.exists(rp) else {}
+    old.update(REPORT)
+    json.dump(old, open(rp, 'w'), indent=1)
+    print('total tris', sum(v['tris'] for v in old.values()))

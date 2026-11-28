@@ -1,7 +1,7 @@
 // 2F GOD LOUNGE — a floating sky island 40 m above the arena (x16–48, z0–32 = parcels -105..-104 × 76..77).
 // Open to every hunter (no level needed). The GOD'S ASCENT well in the centre of the
 // Sanctuary swallows them in a vortex and lifts them up with no loading screen (movePlayerTo inside this scene).
-// Up there: the sealed GATE TO THE LAND OF THE GODS (-27,128), THE DIVINE VAULT (god-only wearables, not yet
+// Up there: the GATE TO THE LAND OF THE GODS (-29,130, opens 11/29 00:00 KST), THE DIVINE VAULT (god-only wearables, not yet
 // revealed), THE PANTHEON (every God's name) and the DESCENT well back down.
 // Static art: models/god_lounge.glb (blender/build_godlounge.py).
 import { engine, Transform, GltfContainer, LightSource, Tween, pointerEventsSystem, InputAction, MeshCollider, ColliderLayer } from '@dcl/sdk/ecs'
@@ -23,9 +23,10 @@ const DOWN_TO = V(8, 0.3, 4.6)
 const DOWN_LOOK = V(8, 1.6, 12)
 const GATE = V(32, LY, 23.6)
 const WELL_R = 1.4
-/** the Land of the Gods estate (-27,128) — flip to true when it is built and the gate should open */
-export const LAND_OF_GODS_OPEN = false
-const LAND = { x: -27, y: 128 }
+/** the Land of the Gods estate (-29,130). The gate opens by itself at 11/29 00:00 KST (set OPEN_AT = 0 to open now) */
+const OPEN_AT = Date.UTC(2026, 10, 28, 15, 0, 0)
+export const landOfGodsOpen = () => Date.now() >= OPEN_AT
+const LAND = { x: -29, y: 130 }
 /** the creator may walk in to look after the lounge */
 const CREATOR = '0xfefb65dfd2bcb24269b944e34388f6748e38a6a8'
 
@@ -73,19 +74,19 @@ export function buildGodLounge() {
   // ── NORTH: the sealed gate to the Land of the Gods ──
   spin('models/god_portal_fx.glb', V(GATE.x, LY + 0.9 + 4.7, GATE.z), V(0, 0, 1), 18)
   text(V(GATE.x, LY + 14.9, GATE.z - 0.6), 'WOW - LAND OF THE GODS', 6, '#FFE9A8', { rot: FACE.south, outline: '#3A2400' })
-  text(V(GATE.x, LY + 14.0, GATE.z - 0.6), 'OPENS 11/29  ·  -27,128  ·  a kingdom ruled by a man who became a god', 2.2, '#FFF6D8', { rot: FACE.south, outline: '#2A1A00' })
-  const sealT = text(V(GATE.x, LY + 1.75, GATE.z - 5.3), '⛓ SEALED ⛓\nWOW - LAND OF THE GODS opens 11/29', 2.6, '#FF9A6A', { rot: FACE.south, outline: '#2A0800' })
+  text(V(GATE.x, LY + 14.0, GATE.z - 0.6), landOfGodsOpen() ? '-29,130  ·  mine bitcoin under the eyes of a god · raise the Tower of Babel' : 'OPENS 11/29  ·  -29,130  ·  mine bitcoin under the eyes of a god', 2.2, '#FFF6D8', { rot: FACE.south, outline: '#2A1A00' })
+  const sealT = text(V(GATE.x, LY + 1.75, GATE.z - 5.3), landOfGodsOpen() ? '✦ THE GATE IS OPEN ✦\nclick to enter' : '⛓ SEALED ⛓\nWOW - LAND OF THE GODS opens 11/29', 2.6, '#FF9A6A', { rot: FACE.south, outline: '#2A0800' })
   bob(sealT, 0.08, 2600)
   const gateHit = hitbox(V(GATE.x, LY + 5.6, GATE.z - 0.9), V(9, 10, 0.6))
   pointerEventsSystem.onPointerDown(
-    { entity: gateHit, opts: { button: InputAction.IA_POINTER, hoverText: LAND_OF_GODS_OPEN ? 'Enter the Land of the Gods (-27,128)' : 'WOW - Land of the Gods opens 11/29', maxDistance: 14 } },
+    { entity: gateHit, opts: { button: InputAction.IA_POINTER, hoverText: 'Enter WOW - Land of the Gods (-29,130)', maxDistance: 14 } },
     () => {
-      if (LAND_OF_GODS_OPEN) {
+      if (landOfGodsOpen()) {
         void teleportTo({ worldCoordinates: LAND })
         return
       }
       play('warn')
-      banner('⛓ WOW - LAND OF THE GODS (-27,128) OPENS 11/29 ⛓', 4)
+      banner('⛓ WOW - LAND OF THE GODS (-29,130) OPENS 11/29 ⛓', 4)
     }
   )
 

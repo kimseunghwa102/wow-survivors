@@ -6,6 +6,7 @@ import { bankSouls, tamePet, feedPet, unlockPet, setActivePet } from './pet'
 import { arenaTicket, arenaStats } from './arena'
 import { Sql, getOrCreate, toProfile, startRun, getOpenRun, finishRun, buy, leaderboard, rankOf, buyArmory, claimDaily, getResume, saveCheckpoint, bankAbandoned } from './db'
 import { raidRoutes, inventory } from './raid'
+import { babelRoutes } from './babel'
 import { casinoRoutes } from './casino/casino'
 import { boards, questState, claimQuest, buyPotion, packBelt } from './progress'
 import { META_KEYS, META_MAX, MetaKey, metaCost, clampRun, LIMITS } from './rules'
@@ -216,6 +217,7 @@ export function createApp(db: Sql, auth: Authenticator, pay: PayOpts = {}) {
   )
 
   raidRoutes(app as any, db, authed as any, getOrCreate)
+  babelRoutes(app as any, db, authed as any, getOrCreate)
   casinoRoutes(app, db, authed, getOrCreate)
 
   // potion belt (lobby shop)

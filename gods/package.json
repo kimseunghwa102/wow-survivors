@@ -1,0 +1,26 @@
+{
+  "name": "wow-land-of-the-gods",
+  "version": "1.0.0",
+  "description": "WOW \u2014 LAND OF THE GODS: mine bitcoin, raise the Tower of Babel (estate -29,130). Shares the WOW Nightswarm save server.",
+  "scripts": {
+    "start": "sdk-commands start",
+    "build": "sdk-commands build",
+    "deploy": "sdk-commands deploy",
+    "typecheck": "tsc --noEmit",
+    "models": "python3 blender/build_gods.py && python3 blender/make_gods_sfx.py"
+  },
+  "devDependencies": {
+    "@dcl/js-runtime": "latest",
+    "@dcl/sdk": "latest"
+  },
+  "engines": {
+    "node": ">=16.0.0",
+    "npm": ">=6.0.0"
+  },
+  "prettier": {
+    "semi": false,
+    "singleQuote": true,
+    "printWidth": 120,
+    "trailingComma": "none"
+  }
+}

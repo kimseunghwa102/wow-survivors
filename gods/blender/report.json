@@ -1,0 +1,206 @@
+{
+ "terrain": {
+  "tris": 11776,
+  "kb": 1807
+ },
+ "crags": {
+  "tris": 6566,
+  "kb": 576
+ },
+ "vein": {
+  "tris": 916,
+  "kb": 333
+ },
+ "vein_glow": {
+  "tris": 6,
+  "kb": 22
+ },
+ "coin": {
+  "tris": 80,
+  "kb": 103
+ },
+ "floor_00": {
+  "tris": 168,
+  "kb": 75
+ },
+ "floor_01": {
+  "tris": 168,
+  "kb": 79
+ },
+ "floor_02": {
+  "tris": 168,
+  "kb": 77
+ },
+ "floor_03": {
+  "tris": 168,
+  "kb": 76
+ },
+ "floor_04": {
+  "tris": 168,
+  "kb": 81
+ },
+ "floor_05": {
+  "tris": 168,
+  "kb": 114
+ },
+ "floor_06": {
+  "tris": 168,
+  "kb": 109
+ },
+ "floor_07": {
+  "tris": 168,
+  "kb": 85
+ },
+ "floor_08": {
+  "tris": 168,
+  "kb": 102
+ },
+ "floor_09": {
+  "tris": 168,
+  "kb": 101
+ },
+ "floor_10": {
+  "tris": 168,
+  "kb": 83
+ },
+ "podium": {
+  "tris": 1584,
+  "kb": 315
+ },
+ "scaffold": {
+  "tris": 432,
+  "kb": 23
+ },
+ "crown": {
+  "tris": 506,
+  "kb": 49
+ },
+ "god_body": {
+  "tris": 8236,
+  "kb": 459
+ },
+ "god_head": {
+  "tris": 12545,
+  "kb": 348
+ },
+ "god_eyes": {
+  "tris": 244,
+  "kb": 27
+ },
+ "god_eyes_red": {
+  "tris": 244,
+  "kb": 31
+ },
+ "god_hand": {
+  "tris": 5106,
+  "kb": 177
+ },
+ "god_fist": {
+  "tris": 4524,
+  "kb": 160
+ },
+ "bag_00": {
+  "tris": 892,
+  "kb": 196
+ },
+ "bag_01": {
+  "tris": 972,
+  "kb": 214
+ },
+ "bag_02": {
+  "tris": 1052,
+  "kb": 188
+ },
+ "bag_03": {
+  "tris": 1156,
+  "kb": 178
+ },
+ "bag_04": {
+  "tris": 1500,
+  "kb": 190
+ },
+ "bag_05": {
+  "tris": 928,
+  "kb": 183
+ },
+ "bag_06": {
+  "tris": 1008,
+  "kb": 190
+ },
+ "bag_07": {
+  "tris": 1742,
+  "kb": 248
+ },
+ "bag_08": {
+  "tris": 2086,
+  "kb": 243
+ },
+ "bag_09": {
+  "tris": 1614,
+  "kb": 254
+ },
+ "bag_10": {
+  "tris": 2078,
+  "kb": 249
+ },
+ "fx_spark": {
+  "tris": 18,
+  "kb": 18
+ },
+ "fx_ring": {
+  "tris": 2,
+  "kb": 108
+ },
+ "fx_pillar": {
+  "tris": 40,
+  "kb": 24
+ },
+ "fx_beam": {
+  "tris": 28,
+  "kb": 29
+ },
+ "tower_t00": {
+  "tris": 800,
+  "kb": 0
+ },
+ "tower_t01": {
+  "tris": 800,
+  "kb": 0
+ },
+ "tower_t02": {
+  "tris": 800,
+  "kb": 0
+ },
+ "tower_t03": {
+  "tris": 800,
+  "kb": 0
+ },
+ "tower_t04": {
+  "tris": 800,
+  "kb": 0
+ },
+ "tower_t05": {
+  "tris": 800,
+  "kb": 0
+ },
+ "tower_t06": {
+  "tris": 800,
+  "kb": 0
+ },
+ "tower_t07": {
+  "tris": 800,
+  "kb": 0
+ },
+ "tower_t08": {
+  "tris": 800,
+  "kb": 0
+ },
+ "tower_t09": {
+  "tris": 800,
+  "kb": 0
+ },
+ "tower_t10": {
+  "tris": 800,
+  "kb": 0
+ }
+}
