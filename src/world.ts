@@ -4,10 +4,10 @@ import { Color3, Quaternion } from '@dcl/sdk/math'
 import LAYOUT from '../layout.json'
 import { node, text, setText, hitbox, bob, V, FACE } from './helpers'
 import { topRuns, topPvp } from './game/net'
-import { save, loadBoard, raidPublic } from './game/persist'
+import { save, loadBoard } from './game/persist'
 import { WORLD_EDITION, CORE_ONLY } from './edition'
 import { G, equipped, openGoldShop } from './game/game'
-import { ARMORY, RAID_PARCEL } from './game/defs'
+import { ARMORY } from './game/defs'
 
 export function buildWorld() {
   // night sky
@@ -93,41 +93,7 @@ export function buildWorld() {
     void openExternalUrl({ url: 'https://x.com/bitcoinisnotall' })
   })
 
-  // the test World has no raid gate (it would teleport out of the World)
-  if (!WORLD_EDITION) {
-  // GATE TO THE REAPER'S REALM — co-op world boss on parcel -91,71
-  const gate = node(V(6.0, 0, 14.4), Quaternion.fromEulerDegrees(0, 180, 0))
-  GltfContainer.create(gate, { src: 'models/raid_gate.glb' })
-  const swirl = node(V(0, 2.2, 0.05), Quaternion.fromEulerDegrees(0, 180, 0), gate)
-  GltfContainer.create(swirl, { src: 'models/fx_r_portal.glb' })
-  Tween.setRotateContinuous(swirl, Quaternion.fromEulerDegrees(0, 0, 1), 60)
-  text(V(6.0, 6.3, 14.2), "THE REAPER'S REALM", 2.6, '#FF7A4A', { outline: '#2A0006', billboard: true })
-  const raidSign = text(V(6.0, 5.5, 14.2), 'co-op world boss', 1.5, '#E8C8FF', { billboard: true })
-  LightSource.create(node(V(6.0, 2.5, 13.6)), { type: LightSource.Type.Point({}), color: Color3.create(0.7, 0.4, 1), intensity: 3000, range: 8 })
-  const gateHit = hitbox(V(6.0, 2.2, 14.2), V(3.4, 4.2, 1.2))
-  pointerEventsSystem.onPointerDown({ entity: gateHit, opts: { button: InputAction.IA_POINTER, hoverText: "Enter the Reaper's Realm (-91,71)", maxDistance: 12 } }, () => {
-    void teleportTo({ worldCoordinates: { x: RAID_PARCEL.x, y: RAID_PARCEL.y } })
-  })
-  let raidT = 99
-  engine.addSystem((dt) => {
-    raidT += dt
-    if (raidT < 30) return
-    raidT = 0
-    raidPublic()
-      .then((r) => {
-        if (!r) return
-        const left = Math.max(0, r.respawnAt - r.now)
-        setText(
-          raidSign,
-          r.alive
-            ? `THE PALE SOVEREIGN · ${Math.ceil((r.hp / r.maxHp) * 100)}% HP\nhunt him together · relics for every hunter\n<size=70%>click the rift to enter</size>`
-            : `the reaper is slain${r.killer ? ` (by ${r.killer})` : ''}\nrises again in ${Math.floor(left / 3600000)}h ${Math.floor((left % 3600000) / 60000)}m`
-        )
-      })
-      .catch(() => {})
-  })
-
-  }
+  // (the reaper rift that stood here is gone: the WOW - LAND OF THE GODS gate takes its place, see godlounge.ts)
   // no paid gold in the core-only builds (test World, Creator Success review)
   if (!CORE_ONLY) {
   // THE TREASURY (gold shop) — overflowing chest kiosk facing the spawn; click to open

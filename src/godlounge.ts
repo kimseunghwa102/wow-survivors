@@ -12,6 +12,7 @@ import { node, text, setText, bob, hitbox, V, FACE } from './helpers'
 import { G, banner } from './game/game'
 import { save } from './game/persist'
 import { play } from './game/sfx'
+import { WORLD_EDITION } from './edition'
 
 export const LY = 40 // lounge floor
 const AREA = { x0: 16, x1: 48, z0: 0, z1: 32 }
@@ -22,6 +23,8 @@ const UP_LOOK = V(32, LY + 5, 23.6)
 const DOWN_TO = V(8, 0.3, 4.6)
 const DOWN_LOOK = V(8, 1.6, 12)
 const GATE = V(32, LY, 23.6)
+/** the Sanctuary gate to WOW - LAND OF THE GODS (replaces the old reaper rift) */
+const LAND_GATE = V(6.4, 0, 14.4)
 const WELL_R = 1.4
 /** the Land of the Gods estate (-29,130). The gate opens by itself at 11/29 00:00 KST (set OPEN_AT = 0 to open now) */
 const OPEN_AT = Date.UTC(2026, 10, 28, 15, 0, 0)
@@ -31,7 +34,7 @@ const LAND = { x: -29, y: 130 }
 const CREATOR = '0xfefb65dfd2bcb24269b944e34388f6748e38a6a8'
 
 /** warp state, read by the UI overlay (src/ui.tsx WarpOverlay) */
-export const WARP = { on: false, t: 0, dir: 'up' as 'up' | 'down', moved: false }
+export const WARP = { on: false, t: 0, dir: 'up' as 'up' | 'down' | 'land', moved: false }
 export const WARP_SWALLOW = 1.1 // seconds until the screen is swallowed and you move
 export const WARP_LEN = 2.1
 
@@ -135,6 +138,37 @@ export function buildGodLounge() {
     if (!WARP.on) startWarp('down')
   })
 
+  // ── the Sanctuary: WOW - LAND OF THE GODS gate (where the reaper rift used to be) ──
+  if (!WORLD_EDITION) {
+    const lg = node(LAND_GATE)
+    GltfContainer.create(lg, { src: 'models/land_gate.glb' })
+    const sw = node(V(LAND_GATE.x, 0.32 + 1.85, LAND_GATE.z), undefined, undefined, Vector3.create(0.38, 0.38, 0.38))
+    GltfContainer.create(sw, { src: 'models/god_portal_fx.glb' })
+    Tween.setRotateContinuous(sw, Quaternion.fromEulerDegrees(0, 0, 1), 40)
+    text(V(LAND_GATE.x, 6.75, LAND_GATE.z - 0.3), 'WOW - LAND OF THE GODS', 2.6, '#FFE9A8', { billboard: true, outline: '#3A2400' })
+    const landSub = text(V(LAND_GATE.x, 6.1, LAND_GATE.z - 0.3), landOfGodsOpen() ? `(${LAND.x},${LAND.y}) · OPEN · walk into the gate` : `(${LAND.x},${LAND.y}) · OPENS 11/29`, 1.6, '#FFF6D8', { billboard: true, outline: '#2A1A00' })
+    LightSource.create(node(V(LAND_GATE.x, 2.4, LAND_GATE.z - 0.8)), { type: LightSource.Type.Point({}), color: Color3.create(1, 0.8, 0.45), intensity: 3000, range: 8 })
+    const lh = clickBox(V(LAND_GATE.x, 2.2, LAND_GATE.z - 0.3), V(3.4, 4.0, 1.0))
+    pointerEventsSystem.onPointerDown({ entity: lh, opts: { button: InputAction.IA_POINTER, hoverText: `WOW - LAND OF THE GODS (${LAND.x},${LAND.y})`, maxDistance: 12 } }, () => tryLand())
+    // flips to OPEN by itself at the opening time
+    let was = landOfGodsOpen()
+    engine.addSystem(() => {
+      const now = landOfGodsOpen()
+      if (now === was) return
+      was = now
+      setText(landSub, `(${LAND.x},${LAND.y}) · OPEN · walk into the gate`)
+    })
+  }
+  let landDeny = 0
+  const tryLand = () => {
+    if (WARP.on || WORLD_EDITION) return
+    if (landOfGodsOpen()) return startWarp('land')
+    if (landDeny > Date.now()) return
+    landDeny = Date.now() + 5000
+    play('warn')
+    banner(`⛓ WOW - LAND OF THE GODS (${LAND.x},${LAND.y}) OPENS 11/29 ⛓`, 4)
+  }
+
   let deny = 0
   const tryAscend = () => {
     if (WARP.on) return
@@ -161,9 +195,12 @@ export function buildGodLounge() {
       WARP.t += dt
       if (!WARP.moved && WARP.t >= WARP_SWALLOW) {
         WARP.moved = true
-        const up = WARP.dir === 'up'
-        void movePlayerTo({ newRelativePosition: up ? UP_TO : DOWN_TO, cameraTarget: up ? UP_LOOK : DOWN_LOOK })
-        banner(up ? '✦ WELCOME ✦  2F · GOD LOUNGE' : 'back in the Sanctuary', 3)
+        if (WARP.dir === 'land') void teleportTo({ worldCoordinates: LAND })
+        else {
+          const up = WARP.dir === 'up'
+          void movePlayerTo({ newRelativePosition: up ? UP_TO : DOWN_TO, cameraTarget: up ? UP_LOOK : DOWN_LOOK })
+          banner(up ? '✦ WELCOME ✦  2F · GOD LOUNGE' : 'back in the Sanctuary', 3)
+        }
       }
       if (WARP.t >= WARP_LEN) {
         WARP.on = false
@@ -189,10 +226,12 @@ export function buildGodLounge() {
       return
     }
     if (inLounge && Math.hypot(p.x - DESCENT.x, p.z - DESCENT.z) < WELL_R) startWarp('down')
+    // the WOW - LAND OF THE GODS gate in the Sanctuary: walk into the ring
+    if (p.y < 3 && Math.abs(p.x - LAND_GATE.x) < 1.3 && Math.abs(p.z - LAND_GATE.z) < 1.0) tryLand()
   })
 }
 
-function startWarp(dir: 'up' | 'down') {
+function startWarp(dir: 'up' | 'down' | 'land') {
   WARP.on = true
   WARP.t = 0
   WARP.dir = dir

@@ -1,7 +1,7 @@
 {
-  "name": "wow-nightswarm-reaper",
+  "name": "empty-91-71",
   "version": "1.0.0",
-  "description": "THE PALE SOVEREIGN \u2014 co-op world boss raid for WOW Nightswarm (parcel -91,71)",
+  "description": "empty parcel -91,71 (the reaper raid was retired)",
   "scripts": {
     "start": "sdk-commands start",
     "build": "sdk-commands build",

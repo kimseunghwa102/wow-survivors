@@ -1438,7 +1438,7 @@ function WarpOverlay() {
       <UiEntity uiTransform={{ positionType: 'absolute', width: '100%', height: '100%' }} uiBackground={{ color: C(up ? '#FFF3D0' : '#E8DAFF', flash * 0.95) }} />
       {t > WARP_SWALLOW + 0.15 ? (
         <UiEntity uiTransform={{ positionType: 'absolute', position: { top: H * 0.38 }, width: '100%', justifyContent: 'center' }}>
-          <Label value={up ? '<b>✦ 2F · GOD LOUNGE ✦</b>' : '<b>SANCTUARY</b>'} fontSize={40} color={C(up ? '#FFE9A8' : '#E8DAFF', Math.max(0, 1 - (t - WARP_SWALLOW - 0.15) / 0.85))} />
+          <Label value={WARP.dir === 'land' ? '<b>✦ WOW - LAND OF THE GODS ✦</b>' : up ? '<b>✦ 2F · GOD LOUNGE ✦</b>' : '<b>SANCTUARY</b>'} fontSize={40} color={C(up ? '#FFE9A8' : '#E8DAFF', Math.max(0, 1 - (t - WARP_SWALLOW - 0.15) / 0.85))} />
         </UiEntity>
       ) : null}
     </UiEntity>
