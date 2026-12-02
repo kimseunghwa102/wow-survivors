@@ -182,6 +182,11 @@ async function tower(db: Sql, now = Date.now()) {
     } catch {}
     r = (await db.query('SELECT * FROM babel_tower WHERE id = 1')).rows[0]
   }
+  if (!r.judgment_until && towerOf(n(r.total), Math.max(1, n(r.era))).done) {
+    // finished but never judged (e.g. the stage sizes were retuned): the god strikes now
+    await judgment(db, Math.max(1, n(r.era)), now)
+    r = (await db.query('SELECT * FROM babel_tower WHERE id = 1')).rows[0]
+  }
   if (r.judgment_until && ms(r.judgment_until) <= now) {
     // the rubble settles: a new era (only one request can win the WHERE)
     const up = await db.query('UPDATE babel_tower SET era = era + 1, total = 0, judgment_until = NULL WHERE id = 1 AND era = $1 AND judgment_until IS NOT NULL', [n(r.era)])

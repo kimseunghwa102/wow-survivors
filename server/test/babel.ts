@@ -107,6 +107,11 @@ async function main() {
   assert(d.status === 200 && d.json.accepted >= 1 && d.json.accepted <= 3 && d.json.mine.era === d.json.built, `deposit route clamps (${d.json.accepted}) and counts my era share`)
   const pub = await (await fetch(base + '/api/babel')).json()
   assert(pub.ok && pub.top.length >= 1 && pub.tower.toFloor > 0, 'public tower state')
+  // a tower that is already complete without a judgment (retuned sizes) gets judged on the next read
+  const st0 = await babelState(db)
+  await db.query('UPDATE babel_tower SET total = $1, judgment_until = NULL WHERE id = 1', [eraGoal(st0.era) + 5])
+  const st1 = await babelState(db)
+  assert(st1.judgment > 0, `stuck finished tower is judged (${st1.judgment})`)
   server.close()
   console.log('\nBABEL PASSED')
   process.exit(0)
