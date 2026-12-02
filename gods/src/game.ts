@@ -1,104 +1,72 @@
-// WOW — LAND OF THE GODS: tap a gold rock to mine, climb the Tower of Babel, build it higher together.
-// Independent from WOW Nightswarm except for GOLD (shared bank): every BTC you deliver is paid out as gold,
-// and gold buys mining machines at the Miner's Shop.
+// WOW — LAND OF THE GODS: THE CLIFF VILLAGE.
+// Mine gold ore in the valley → climb the Gods' Cliff → bring it home to your own ledge (ore turns into gold there,
+// the better the home the more it pays) → build your home up, buy defences, better machines and boots.
+// Homes are visible to everyone: they crumble when neglected (gone after 5 days, the ledge is free again) and every
+// player may raid one home a day. Gold is shared with WOW Nightswarm.
 import {
   engine, Entity, Transform, GltfContainer, Tween, EasingFunction, TextShape, inputSystem, InputAction, PointerEventType,
-  AvatarAttach, AvatarAnchorPointType, InputModifier, MeshCollider, ColliderLayer, executeTask
+  AvatarAttach, AvatarAnchorPointType, InputModifier, AvatarLocomotionSettings, executeTask
 } from '@dcl/sdk/ecs'
 import { Vector3, Quaternion, Color4 } from '@dcl/sdk/math'
 import { MessageBus } from '@dcl/sdk/message-bus'
 import { getPlayer } from '@dcl/sdk/players'
 import { movePlayerTo } from '~system/RestrictedActions'
-import { ARMORY, TOOLS, BABEL, BAGS, TOWERS, Tower, towerOf, bagCap, bagTier, mineRate, fmt, RANKS, comboMult, COMBO, NUGGET } from './defs'
-import { enter, deposit, buyTool, eaten, publicState, myState, treasure, pingServer, Kit, Me, BabelState } from './api'
+import { ARMORY, TOOLS, BAGS, RANKS, NUGGET, CLIFF, fmt, repairPerHp } from './defs'
+import * as api from './api'
+import type { Kit, Miner, Home, MyHome, News, Village, Full } from './api'
 import { LAYOUT } from './layout'
-import { V, ent, text, setText, veins, setShopHandler, setVeinHandler, setTower, godLook, Pool, fly, pulse, HIDE, towerTopY, topY, topR, arrow, chests, showChests, takeChest, worldStep } from './world'
-import { play, musicLevel } from './sfx'
+import { V, ent, text, setText, veins, setShopHandler, setVeinHandler, setPlotHandler, setLiftHandler, setPlot, shakeHouse, PLOTS, PlotDef, onPlotAt, plotDoor, godLook, Pool, fly, HIDE, arrow, worldStep } from './world'
+import { play } from './sfx'
 
 // ───────────────────────── state ─────────────────────────
-export type Phase = 'play' | 'grab' | 'banished'
 export const G = {
-  name: 'Hunter',
+  name: 'Builder',
   id: '',
   online: false,
   guest: false,
   status: 'waking the save server…',
-  kit: { armory: 0, tool: 0, rate: 1, level: 1, bag: 0, cap: 30, rank: 0, rankBonus: 0 } as Kit,
-  me: { total: 0, trips: 0, eaten: 0, rank: 0 } as Me,
+  kit: { armory: 0, tool: 0, rate: 1, level: 1, bag: 0, cap: 40, rank: 0, rankBonus: 0 } as Kit,
+  miner: { total: 0, trips: 0, eaten: 0, rank: 0 } as Miner,
   bank: 0,
   bag: 0,
-  tower: towerOf(0) as Tower,
-  top: [] as { n: string; b: number }[],
-  builders: 0,
-  perHour: 0,
-  etaMin: 0,
-  era: 1,
-  judgment: 0,
-  mine: { era: 0, tier: 0 },
-  lastEra: null as BabelState['lastEra'],
-  combo: 0,
-  comboT: 0,
-  chestsLeft: BABEL.chests,
-  idle: 0,
+  homes: new Map<number, Home>(),
+  home: null as MyHome | null,
+  top: [] as Village['top'],
+  taken: 0,
+  total: PLOTS.length,
   mining: false,
   nearVein: false,
-  inSanctuary: true,
-  onRing: false,
-  hauling: false,
-  onTop: false,
   tapVein: -1,
-  hands: 0,
-  firstTrip: true,
-  phase: 'play' as Phase,
-  phaseT: 0,
-  offering: false,
+  /** the ledge you stand on (-1 none) */
+  on: -1,
+  /** the ledge whose card is open (-1 none) */
+  panel: -1,
+  height: 0,
+  depositing: false,
+  acting: false,
+  msg: '',
   banner: '',
   bannerT: 0,
   feed: [] as { text: string; color: string; t: number }[],
   rulesOpen: true,
   shopOpen: false,
+  shopTab: 0,
   shopMsg: '',
-  shopBusy: false,
-  devourFlash: 0,
-  lastGain: 0
+  firstHome: true
 }
 export function banner(t: string, s = 3) {
   G.banner = t
   G.bannerT = s
 }
 function feed(text: string, color = '#FFE9A8') {
-  G.feed.unshift({ text, color, t: 9 })
+  G.feed.unshift({ text, color, t: 10 })
   if (G.feed.length > 5) G.feed.pop()
 }
-export function buy(tier: number) {
-  if (G.shopBusy) return
-  if (!G.online || G.guest) {
-    G.shopMsg = 'log in with a wallet to buy machines'
-    return
-  }
-  G.shopBusy = true
-  G.shopMsg = 'buying…'
-  executeTask(async () => {
-    try {
-      const r = await buyTool(tier)
-      G.kit = r.kit
-      G.bank = r.bank
-      G.shopMsg = `✓ ${TOOLS[tier].name} is yours — ×${TOOLS[tier].mult} mining`
-      play('g_tierup')
-      banner(`⛏ ${TOOLS[tier].name.toUpperCase()} ACQUIRED ⛏  mining ×${TOOLS[tier].mult}`, 4)
-    } catch (e: any) {
-      G.shopMsg = String(e?.message ?? e).slice(0, 80)
-    }
-    G.shopBusy = false
-  })
-}
-export const weapon = () => ARMORY[Math.max(0, Math.min(ARMORY.length - 1, G.kit.armory))]
-export const bagDef = () => BAGS[G.kit.bag]
-export const hunting = () => Math.max(0, Math.min(1, (G.idle - BABEL.warnSec) / (BABEL.idleSec - BABEL.warnSec)))
-const T = LAYOUT.tower
+export const bagDef = () => BAGS[Math.min(BAGS.length - 1, G.kit.bag)]
+export const myPlot = () => (G.home && G.home.plot >= 0 ? PLOTS[G.home.plot] : null)
+export const myLevel = () => (G.home ? G.home.level : 0)
 const me = () => Transform.getOrNull(engine.PlayerEntity)?.position ?? V(LAYOUT.spawn[0], 0, LAYOUT.spawn[1])
 const flat = (a: Vector3, x: number, z: number) => Math.hypot(a.x - x, a.z - z)
-/** where your bag hangs, in the world */
 function bagPos() {
   const t = Transform.getOrNull(engine.PlayerEntity)
   if (!t) return me()
@@ -176,11 +144,10 @@ function drawRig(r: Rig, bagT: number, wT: number, b: number, cap: number, dt: n
   if (tool >= 4) Transform.getMutable(r.arm).rotation = Quaternion.fromEulerDegrees(r.swing > 0 ? 25 - (1 - k) * 45 : -10, 0, 0)
   const wt = Transform.getMutable(r.wpn)
   wt.rotation = r.swing > 0 ? Quaternion.fromEulerDegrees(gun ? -4 : 10 + (1 - k) * 60, gun ? 0 : (1 - k) * 150 - 80, 0) : Quaternion.fromEulerDegrees(gun ? -4 : -35, gun ? 0 : -20, 0)
-  setText(r.label, b > 0 ? `BTC ${fmt(b)}${b >= cap ? '  FULL' : ''}` : '')
+  setText(r.label, b > 0 ? `ORE ${fmt(b)}${b >= cap ? '  FULL' : ''}` : '')
   TextShape.getMutable(r.label).textColor = Color4.fromHexString(b >= cap ? '#FF8A5A' : BAGS[bagT].color)
 }
 
-let mine: Rig
 const others = new Map<string, Rig>()
 const bus = new MessageBus()
 
@@ -189,9 +156,6 @@ let sparks: Pool
 let coins: Pool
 let floats: Entity[] = []
 let floatI = 0
-let ring: Entity
-let pillar: Entity
-let platform: Entity
 
 function floatText(pos: Vector3, value: string, color: string, size = 1.4) {
   const e = floats[floatI++ % floats.length]
@@ -221,160 +185,247 @@ function later(s: number, fn: () => void) {
   timers.push({ t: s, fn })
 }
 
+
 // ───────────────────────── server ─────────────────────────
 let busy = false
 let pollT = 99
 let enterT = 0
+let seenNews = 0
+let seenFeed = 0
 async function connect() {
   try {
-    const r = await enter(G.name)
-    G.kit = r.kit
-    G.me = r.me
-    G.bank = r.bank
-    G.guest = r.guest
-    applyState(r)
+    const r = await api.enter(G.name)
+    G.guest = !!r.guest
+    applyFull(r)
     G.online = true
-    G.status = r.guest ? 'guest — log in with a wallet to build the tower' : 'progress shared with WOW Nightswarm'
+    G.status = r.guest ? 'guest — connect a wallet to own a home' : 'gold shared with WOW Nightswarm'
   } catch (e: any) {
     G.online = false
     G.status = `waking the save server… (${String(e?.message ?? e).slice(0, 40)})`
   }
 }
-function applyState(s: BabelState) {
-  const before = G.tower
-  const wasJudging = G.judgment > 0
-  G.tower = s.tower
-  G.top = s.top
-  G.builders = s.builders
-  G.perHour = s.perHour
-  G.etaMin = s.etaMin
-  G.judgment = s.judgment
-  G.lastEra = s.lastEra
-  if (s.mine) G.mine = s.mine
-  const newEra = s.era > G.era && G.era > 0
-  G.era = s.era
-  const judging = s.judgment > 0
-  const rose = setTower(s.tower, judging)
-  showChests(judging)
-  if (judging && !wasJudging) {
-    G.chestsLeft = BABEL.chests
-    banner('⚡ THE JUDGMENT OF BABEL ⚡  The god strikes the tower down — open the treasure chests in the valley!', 7)
-    musicLevel(0.25)
+function applyFull(r: Full) {
+  if (r.kit) {
+    if (G.online && r.kit.rank > G.kit.rank) {
+      play('g_tierup')
+      later(1.6, () => banner(`⚒ ${RANKS[r.kit.rank].name.toUpperCase()} ⚒  your sack now holds ${r.kit.cap}`, 5))
+    }
+    G.kit = r.kit
   }
-  if (!judging && wasJudging) musicLevel(0.5)
-  if (newEra) {
-    play('g_tierup')
-    banner(`✦ ERA ${s.era} BEGINS ✦  Raise the tower again — bigger stones, bigger rewards (×${s.eraMult.toFixed(2)})`, 7)
-  }
-  if (rose && !judging) {
-    play('g_rise')
-    risePillar()
-  }
-  if (!judging && !newEra && s.tower.tier > before.tier && before.total > 0) {
-    play('g_tierup')
-    banner(`✦ ${TOWERS[s.tower.tier].name.toUpperCase()} RISES ✦  Every builder of the last stage is paid a bonus`, 6)
-  }
+  if (r.miner) G.miner = r.miner
+  if (typeof r.bank === 'number') G.bank = r.bank
+  applyVillage(r)
 }
-function risePillar() {
-  const y = towerTopY()
-  const t = Transform.getMutable(pillar)
-  t.position = V(T.x, y - 2, T.z)
-  Tween.createOrReplace(pillar, { mode: Tween.Mode.Scale({ start: V(2, 4, 2), end: V(9, 60, 9) }), duration: 1800, easingFunction: EasingFunction.EF_EASEOUTQUAD })
-  later(1.9, () => (Transform.getMutable(pillar).position = HIDE))
-}
-
-async function offer() {
-  const amount = Math.floor(G.bag)
-  if (amount < 1 || G.offering) return
-  if (!G.online) return banner('The save server is waking up — try again in a moment', 3)
-  if (G.guest) return banner('Log in with a wallet to build the tower (guests cannot offer)', 3)
-  G.offering = true
-  const p = me()
-  play('g_offer')
-  for (let i = 0; i < 10; i++) coinFly(V(p.x, p.y + 0.9, p.z), V(T.x + (Math.random() - 0.5) * 4, topY() + 0.2, T.z + (Math.random() - 0.5) * 4), 600, i * 0.08)
-  const rt = Transform.getMutable(ring)
-  rt.position = V(T.x, topY() + 0.12, T.z)
-  Tween.createOrReplace(ring, { mode: Tween.Mode.Scale({ start: V(topR(), 1, topR()), end: V(topR() * 2.2, 1, topR() * 2.2) }), duration: 900, easingFunction: EasingFunction.EF_EASEOUTQUAD })
-  later(1.0, () => (Transform.getMutable(ring).position = HIDE))
-  try {
-    const r = await deposit(amount, G.name)
-    G.bag = Math.max(0, G.bag - amount)
-    G.bank = r.bank
-    G.me = r.me
-    if (r.kit) {
-      if (r.kit.rank > G.kit.rank) {
-        play('g_tierup')
-        later(2.0, () => banner(`⚒ ${RANKS[r.kit.rank].name.toUpperCase()} ⚒  your sack now holds ${r.kit.cap}`, 5))
+function applyVillage(v: Village) {
+  if (!v || !v.plots) return
+  const next = new Map<number, Home>()
+  for (const h of v.plots) next.set(h.id, h)
+  for (const d of PLOTS) {
+    const a = G.homes.get(d.id)
+    const b = next.get(d.id) ?? null
+    if (!a && !b && G.homes.size + next.size > 0) continue
+    if (a && b && a.level === b.level && a.hp === b.hp && a.guard === b.guard && a.owner === b.owner && a.mine === b.mine) continue
+    setPlot(d.id, b)
+  }
+  G.homes = next
+  G.top = v.top ?? []
+  G.taken = v.plots.length
+  G.total = v.total ?? PLOTS.length
+  if (v.me) {
+    const was = G.home
+    G.home = v.me
+    G.bank = v.me.bank
+    applyBoots(v.me.boots)
+    if (was && was.plot >= 0 && v.me.plot < 0) banner('💥 YOUR HOME IS GONE — claim a new ledge', 6)
+    for (const n of v.me.news ?? []) {
+      if (n.at > seenNews) {
+        if (seenNews > 0 || Date.now() - n.at < 6 * 3600e3) newsBanner(n)
       }
-      G.kit = r.kit
     }
-    applyState(r)
-    floatText(V(p.x, p.y + 2.2, p.z), `+${fmt(r.built ?? r.accepted)} STONES${(r.handsMult ?? 1) > 1 ? `  ×${r.handsMult} MANY HANDS` : ''}   +${fmt(r.gold)} gold`, '#FFD86A', 1.6)
-    if (G.firstTrip) {
-      G.firstTrip = false
-      later(1.5, () => banner('You built the tower! Jump into the glowing ring to go back down.', 5))
-    }
-    if (r.bonus > 0) later(1.2, () => floatText(V(p.x, p.y + 2.8, p.z), `STAGE BONUS +${fmt(r.bonus)} gold`, '#FFF3C4', 1.8))
-    if (!G.firstTrip) banner(`+${fmt(r.gold)} gold · ${fmt(r.tower.toFloor)} to the next floor`, 3)
-    bus.emit('go', { n: G.name, a: r.built ?? r.accepted, id: G.id })
-    feed(`${G.name} offered ${fmt(r.accepted)} BTC`, '#FFD86A')
-    if (r.tierUp) bus.emit('gt', { n: G.name, t: r.tower.tier })
-  } catch (e: any) {
-    const m = String(e?.message ?? e)
-    banner(/wallet/i.test(m) ? 'Log in with a wallet to build the tower' : `Offering failed: ${m.slice(0, 60)}`, 3)
+    seenNews = Math.max(seenNews, ...(v.me.news ?? []).map((n) => n.at), seenNews)
   }
-  G.offering = false
+  for (const f of [...(v.feed ?? [])].reverse()) {
+    if (f.at > seenFeed && seenFeed > 0) feed(f.text, f.kind === 'raid' ? '#FF8A6A' : f.kind === 'collapse' ? '#FF5A4A' : '#FFE9A8')
+  }
+  seenFeed = Math.max(seenFeed || 1, ...(v.feed ?? []).map((f) => f.at))
+}
+function newsBanner(n: News) {
+  play(n.kind === 'raid' ? 'g_grab' : 'g_offer')
+  banner((n.kind === 'raid' ? '⚔ ' : n.kind === 'blocked' ? '🛡 ' : '') + n.text, 6)
+}
+const firstHomePlaced = () => {
+  if (G.firstHome) {
+    G.firstHome = false
+    later(1.2, () => banner('Your home! Bring ore here to turn it into gold. Visit at least once a day or it crumbles.', 7))
+  }
 }
 
-let chestBusy = false
-function openChest(i: number) {
-  if (!G.online || G.guest) {
-    if (fullCd <= 0) {
-      fullCd = 3
-      banner('Log in with a wallet to open treasure', 2)
-    }
-    return
-  }
-  chestBusy = true
-  const c = chests[i]
-  takeChest(i)
-  play('g_offer', 1.2)
-  spark(V(c.x, c.y + 1, c.z))
+let bootsShown = -1
+function applyBoots(b: number) {
+  if (b === bootsShown) return
+  bootsShown = b
+  const j = CLIFF.boots[Math.max(0, Math.min(CLIFF.boots.length - 1, b))].jump
+  AvatarLocomotionSettings.createOrReplace(engine.PlayerEntity, { jumpHeight: j, runJumpHeight: j + 0.4, hardLandingCooldown: 0 })
+}
+
+/** run a server action that answers with the full state */
+function action(label: string, fn: () => Promise<any>, ok?: (r: any) => void) {
+  if (G.acting) return
+  if (!G.online) return banner('The save server is waking up — try again in a moment', 3)
+  if (G.guest) return banner('Connect a wallet to own a home (guests can mine and climb)', 4)
+  G.acting = true
+  G.msg = `${label}…`
   executeTask(async () => {
     try {
-      const r = await treasure(G.name)
-      G.bank = r.bank
-      G.chestsLeft = r.left
-      floatText(V(c.x, c.y + 2, c.z), `TREASURE +${fmt(r.gold)} gold`, '#FFF06A', 2.2)
-      banner(`Treasure! +${fmt(r.gold)} gold · ${r.left} chest${r.left === 1 ? '' : 's'} left for you`, 3)
+      const r = await fn()
+      applyFull(r)
+      if (r.ok === false) {
+        G.msg = String(r.error ?? 'failed').slice(0, 90)
+        play('g_full')
+      } else {
+        G.msg = ''
+        ok && ok(r)
+      }
     } catch (e: any) {
-      G.chestsLeft = 0
-      banner(String(e?.message ?? e).slice(0, 70), 3)
+      G.msg = String(e?.message ?? e).slice(0, 90)
+      play('g_full')
     }
-    chestBusy = false
+    G.acting = false
   })
 }
 
+export function claimPlot(id: number) {
+  const d = PLOTS[id]
+  action('claiming', () => api.claim(id, G.name), (r) => {
+    play('g_tierup')
+    banner(r.moved ? `You moved to ledge #${id + 1}!` : `Ledge #${id + 1} is yours!`, 4)
+    firstHomePlaced()
+    bus.emit('gh', { n: G.name, k: 'claim', p: id })
+    void d
+  })
+}
+export function upgradeHome() {
+  const next = CLIFF.houses[Math.min(7, myLevel() + 1)]
+  action('building', () => api.upgrade(G.name), (r) => {
+    play('g_tierup')
+    play('g_rise')
+    banner(`🏠 ${next.name.toUpperCase()} BUILT 🏠  ore pays ×${next.mult} here`, 5)
+    if (r.level === CLIFF.liftLevel) later(2.2, () => banner('ROPE LIFT unlocked — click the lift at the foot of the cliff to ride straight home', 6))
+    const d = myPlot()
+    if (d) for (let i = 0; i < 12; i++) coinFly(V(d.x, d.y + 6, d.z), V(d.x + (Math.random() - 0.5) * 4, d.y + 0.5, d.z + (Math.random() - 0.5) * 4), 700, i * 0.05)
+    bus.emit('gh', { n: G.name, k: 'up', p: G.home?.plot ?? -1 })
+  })
+}
+export function repairHome() {
+  action('repairing', () => api.repair(G.name), () => {
+    play('g_offer')
+    banner('Repaired! Your home is as good as new.', 3)
+  })
+}
+export function buyGuard(k: number) {
+  action('installing', () => api.buyGuard(k, G.name), () => {
+    play('g_tierup')
+    banner(`🛡 ${CLIFF.guards[k].name.toUpperCase()} INSTALLED — ${CLIFF.guards[k].desc}`, 4)
+    bus.emit('gh', { n: G.name, k: 'guard', p: G.home?.plot ?? -1 })
+  })
+}
+export function buyBoots(t: number) {
+  action('buying', () => api.buyBoots(t, G.name), () => {
+    play('g_tierup')
+    G.shopMsg = `✓ ${CLIFF.boots[t].name} — you jump ${CLIFF.boots[t].jump} m now`
+    banner(`👢 ${CLIFF.boots[t].name.toUpperCase()} — jump higher!`, 4)
+  })
+}
+export function buyTool(t: number) {
+  action('buying', () => api.buyTool(t, G.name), () => {
+    play('g_tierup')
+    G.shopMsg = `✓ ${TOOLS[t].name} — ×${TOOLS[t].mult} mining`
+    banner(`⛏ ${TOOLS[t].name.toUpperCase()} ACQUIRED ⛏  mining ×${TOOLS[t].mult}`, 4)
+  })
+}
+export function sellAtCamp() {
+  const amount = Math.floor(G.bag)
+  if (amount < 1) return
+  action('selling', () => api.deposit(amount, true, G.name), (r) => {
+    G.bag = Math.max(0, G.bag - amount)
+    play('g_offer')
+    G.shopMsg = `sold ${fmt(r.accepted)} ore for ${fmt(r.gold)} gold — a home pays double (or more)!`
+  })
+}
+export function raidPlot(id: number) {
+  const h = G.homes.get(id)
+  if (!h) return
+  const d = PLOTS[id]
+  if (!onPlotAt(d, me()) && Vector3.distance(me(), V(d.x, d.y, d.z)) > 7) return banner('Walk onto their ledge to raid it', 3)
+  action('raiding', () => api.raid(id, G.name), (r) => {
+    G.panel = -1
+    if (r.blocked) {
+      play('g_grab')
+      banner(`🛡 ${r.owner}'s ${r.guard} stopped you!${r.launch ? ' — and threw you off the cliff!' : ''}`, 5)
+      if (r.launch) {
+        later(0.4, () => void movePlayerTo({ newRelativePosition: V(LAYOUT.spawn[0] + 2, 0.5, LAYOUT.spawn[1] + 2) }))
+      }
+      return
+    }
+    play('g_devour')
+    shakeHouse(id)
+    spark(V(d.x, d.y + 2, d.z))
+    floatText(V(d.x, d.y + 3, d.z), `⚔ −${r.damage}%   +${fmt(r.loot)} gold`, '#FF8A6A', 2)
+    banner(r.destroyed ? `💥 You destroyed ${r.owner}'s home! The ledge is free.` : `⚔ You smashed ${r.owner}'s home (+${fmt(r.loot)} gold). Next raid in 24 h.`, 5)
+    bus.emit('gh', { n: G.name, k: 'raid', p: id, o: r.owner })
+  })
+}
+
+async function stash() {
+  const amount = Math.floor(G.bag)
+  if (amount < 1 || G.depositing) return
+  if (!G.online || G.guest) return
+  G.depositing = true
+  const d = myPlot()
+  const p = me()
+  play('g_offer')
+  if (d) for (let i = 0; i < 10; i++) coinFly(V(p.x, p.y + 0.9, p.z), V(d.x + d.nx * 1.0, d.y + 1.5, d.z + d.nz * 1.0), 500, i * 0.06)
+  try {
+    const r = await api.deposit(amount, false, G.name)
+    applyFull(r)
+    if (r.ok === false) throw new Error(r.error)
+    G.bag = Math.max(0, G.bag - amount)
+    floatText(V(p.x, p.y + 2.2, p.z), `+${fmt(r.gold)} gold${r.mult > 1 ? `  (×${r.mult} home)` : ''}`, '#FFD86A', 1.7)
+    banner(`+${fmt(r.gold)} gold stashed at home · bank ${fmt(G.bank)}`, 3)
+  } catch (e: any) {
+    banner(`Could not stash: ${String(e?.message ?? e).slice(0, 60)}`, 3)
+  }
+  G.depositing = false
+}
+
 // ───────────────────────── the loop ─────────────────────────
-let fullCd = 0
-const recentDeliveries = new Map<string, number>()
 let modState = 'none'
-let lastP: Vector3 | null = null
 let atkT = 0
 let sendT = 0
+let visitT = 0
+let lastOn = -1
+let mineRig: Rig
 
 function nearestVein(p: Vector3) {
   let best = -1
   let bd = 1e9
   for (let i = 0; i < veins.length; i++) {
-    const v = veins[i]
-    const d = flat(p, v.x, v.z)
+    const d = flat(p, veins[i].x, veins[i].z)
     if (d < bd) {
       bd = d
       best = i
     }
   }
   return { i: best, d: bd }
+}
+/** the best free ledge you can afford (cheapest, then lowest) */
+function bestFree(): PlotDef | null {
+  let best: PlotDef | null = null
+  for (const d of PLOTS) {
+    if (G.homes.has(d.id) || d.price > G.bank) continue
+    if (!best || d.price < best.price || (d.price === best.price && d.y < best.y)) best = d
+  }
+  return best
 }
 
 function step(dt: number) {
@@ -387,96 +438,98 @@ function step(dt: number) {
     }
   }
   worldStep(dt)
-  if (G.comboT > 0) {
-    G.comboT -= dt
-    if (G.comboT <= 0) G.combo = 0
-  }
   if (G.bannerT > 0) G.bannerT -= dt
-  if (G.devourFlash > 0) G.devourFlash = Math.max(0.0001, G.devourFlash - dt)
   for (const f of G.feed) f.t -= dt
   G.feed = G.feed.filter((f) => f.t > 0)
   const p = me()
-  const spd = lastP ? Math.hypot(p.x - lastP.x, p.z - lastP.z) / Math.max(dt, 1e-3) : 0
-  lastP = V(p.x, p.y, p.z)
-  // carrying a heavy bag to the tower is honest work: the god does not count it
-  G.hauling = spd > 1.5 && G.bag >= G.kit.cap * 0.5
-  G.inSanctuary = flat(p, LAYOUT.spawn[0], LAYOUT.spawn[1]) < LAYOUT.sanctuaryR
-  G.onRing = flat(p, T.x, T.z) <= T.offerR + 0.3 && p.y < 3.5
+  G.height = Math.max(0, p.y)
 
-  {
-    // ── mining: tap a gold rock once (or hold SPACE / click) and keep mining while you stand there ──
-    const nv = nearestVein(p)
-    const reach = 3.8
-    G.nearVein = nv.i >= 0 && nv.d <= reach
-    if (G.tapVein >= 0 && (flat(p, veins[G.tapVein].x, veins[G.tapVein].z) > reach + 1.2 || G.bag >= G.kit.cap)) G.tapVein = -1
-    const holding = (inputSystem.isPressed(InputAction.IA_POINTER) || inputSystem.isPressed(InputAction.IA_JUMP) || G.tapVein >= 0) && !G.rulesOpen && !G.shopOpen
-    G.mining = holding && G.nearVein && G.bag < G.kit.cap
-    if (fullCd > 0) fullCd -= dt
-    atkT -= dt
-    if (G.mining && atkT <= 0) {
-      const cd = 0.35
-      atkT = cd
-      const nugget = Math.random() < NUGGET.chance
-      const gain = G.kit.rate * (1 + G.kit.rankBonus) * cd * (nugget ? NUGGET.mult : 1)
-      G.bag = Math.min(G.kit.cap, G.bag + gain)
-      G.lastGain = gain
-      mine.swing = 0.22
-      const v = veins[nv.i]
-      const hitAt = V(v.x + (p.x - v.x) * 0.25, v.y + 1.1 + Math.random() * 0.8, v.z + (p.z - v.z) * 0.25)
-      spark(hitAt)
-      coinFly(hitAt, bagPos(), 380)
-      play('g_mine', 0.9 + Math.random() * 0.25)
-      later(0.36, () => play('g_coin', 0.95 + Math.random() * 0.2))
-      if (nugget) {
-        floatText(V(hitAt.x, hitAt.y + 0.8, hitAt.z), `★ GOLDEN NUGGET ×10 ★`, '#FFF06A', 2.2)
-        for (let i = 0; i < 6; i++) coinFly(hitAt, bagPos(), 420, i * 0.06)
-        play('g_tierup', 1.4)
-      }
-      if (G.bag >= G.kit.cap) {
-        play('g_full')
-        banner('SACK FULL — climb the tower and build!', 3)
-        G.tapVein = -1
-      }
+  // ── mining: tap a gold rock once (or hold SPACE / click) and keep mining while you stand there ──
+  const nv = nearestVein(p)
+  const reach = 3.8
+  G.nearVein = nv.i >= 0 && nv.d <= reach && p.y < veins[nv.i].y + 3
+  if (G.tapVein >= 0 && (flat(p, veins[G.tapVein].x, veins[G.tapVein].z) > reach + 1.2 || G.bag >= G.kit.cap)) G.tapVein = -1
+  const holding = (inputSystem.isPressed(InputAction.IA_POINTER) || inputSystem.isPressed(InputAction.IA_JUMP) || G.tapVein >= 0) && !G.rulesOpen && !G.shopOpen
+  G.mining = holding && G.nearVein && G.bag < G.kit.cap
+  atkT -= dt
+  if (G.mining && atkT <= 0) {
+    const cd = 0.35
+    atkT = cd
+    const nugget = Math.random() < NUGGET.chance
+    const gain = G.kit.rate * (1 + G.kit.rankBonus) * cd * (nugget ? NUGGET.mult : 1)
+    G.bag = Math.min(G.kit.cap, G.bag + gain)
+    mineRig.swing = 0.22
+    const v = veins[nv.i]
+    const hitAt = V(v.x + (p.x - v.x) * 0.25, v.y + 1.1 + Math.random() * 0.8, v.z + (p.z - v.z) * 0.25)
+    spark(hitAt)
+    coinFly(hitAt, bagPos(), 380)
+    play('g_mine', 0.9 + Math.random() * 0.25)
+    later(0.36, () => play('g_coin', 0.95 + Math.random() * 0.2))
+    if (nugget) {
+      floatText(V(hitAt.x, hitAt.y + 0.8, hitAt.z), `★ GOLDEN NUGGET ×10 ★`, '#FFF06A', 2.2)
+      for (let i = 0; i < 6; i++) coinFly(hitAt, bagPos(), 420, i * 0.06)
+      play('g_tierup', 1.4)
     }
-    // ── treasure from the fallen tower ──
-    if (G.judgment > 0 && G.chestsLeft > 0 && !chestBusy) {
-      for (let i = 0; i < chests.length; i++) {
-        const c = chests[i]
-        if (!c.open && flat(p, c.x, c.z) < 2.2 && Math.abs(p.y - c.y) < 3) {
-          openChest(i)
-          break
-        }
-      }
+    if (G.bag >= G.kit.cap) {
+      play('g_full')
+      banner(myPlot() ? 'SACK FULL — climb home to turn it into gold!' : 'SACK FULL — climb the cliff and claim a ledge!', 3)
+      G.tapVein = -1
     }
-    // ── building: walk onto the construction site at the top of the tower ──
-    const ty = topY()
-    G.onTop = flat(p, T.x, T.z) <= topR() + 0.8 && p.y >= ty - 0.7 && p.y <= ty + 4
-    if (G.onTop && G.bag >= 1 && !G.offering && G.judgment <= 0) void offer()
-    // ── the way down: the glowing ring in the middle of the site ──
-    if (G.onTop && G.bag < 1 && !G.offering && ty > 4 && flat(p, T.x, T.z) < 1.4) {
-      play('g_portal')
-      void movePlayerTo({ newRelativePosition: V(T.x - 4, 0.3, T.z - T.offerR - 2.5), cameraTarget: V(T.x, ty, T.z) })
-    }
-    // ── the golden arrow: where to go next ──
-    const at = Transform.getMutable(arrow)
-    const bob = Math.sin(Date.now() / 300) * 0.4
-    if (G.rulesOpen || G.judgment > 0) at.position = HIDE
-    else if (G.bag >= Math.min(G.kit.cap, Math.max(1, G.kit.cap * 0.999)) || (G.bag >= 1 && !G.nearVein)) {
-      at.position = G.onTop ? HIDE : V(T.x, Math.min(ty + 5, 84) + bob, T.z)
-      at.scale = V(2.2, 2.2, 2.2)
-    } else if (!G.nearVein) {
-      const v = veins[nv.i]
-      at.position = V(v.x, v.y + 4.2 + bob, v.z)
-      at.scale = V(1.2, 1.2, 1.2)
-    } else at.position = HIDE
-    // MANY HANDS: who else delivered in the last 45 s
-    let h = 0
-    const nowMs = Date.now()
-    for (const [, t] of recentDeliveries) if (nowMs - t < 45000) h++
-    G.hands = Math.min(4, h)
   }
+
+  // ── which ledge am I standing on? ──
+  let on = -1
+  if (p.y > 3) {
+    for (const d of PLOTS) {
+      if (onPlotAt(d, p)) {
+        on = d.id
+        break
+      }
+    }
+  }
+  G.on = on
+  if (on !== lastOn) {
+    lastOn = on
+    if (on >= 0) {
+      G.panel = on
+      G.msg = ''
+      const h = G.homes.get(on)
+      if (h && h.mine) play('g_portal', 1.3)
+    } else if (G.panel >= 0 && G.panel !== -2) G.panel = -1
+  }
+  const home = myPlot()
+  const atHome = !!home && on === home.id
+  if (atHome) {
+    if (G.bag >= 1 && !G.depositing) void stash()
+    visitT -= dt
+    if (visitT <= 0 && G.home && G.home.hp < 100 && G.home.raidDmg < 100 - G.home.hp + 0.5 && !G.acting) {
+      visitT = 60
+      executeTask(async () => {
+        try {
+          applyFull(await api.visit(G.name))
+        } catch {}
+      })
+    }
+  } else visitT = 0
+
+  // ── the golden arrow: where to go next ──
+  const at = Transform.getMutable(arrow)
+  const bob = Math.sin(Date.now() / 300) * 0.4
+  const goUp = G.bag >= G.kit.cap * 0.999 || (G.bag >= 1 && !G.nearVein && p.y > 1.5)
+  let tgt: PlotDef | null = null
+  if (goUp) tgt = home ?? (G.guest ? null : bestFree())
+  if (G.rulesOpen || (tgt && on === tgt.id)) at.position = HIDE
+  else if (tgt) {
+    at.position = V(tgt.x, Math.min(84, tgt.y + 6) + bob, tgt.z)
+    at.scale = V(1.8, 1.8, 1.8)
+  } else if (!G.nearVein && G.bag < G.kit.cap && nv.i >= 0) {
+    const v = veins[nv.i]
+    at.position = V(v.x, v.y + 4.2 + bob, v.z)
+    at.scale = V(1.2, 1.2, 1.2)
+  } else at.position = HIDE
+
   godLook(p, dt, 0)
-  drawRig(mine, Math.min(10, G.kit.bag), 0, G.bag, G.kit.cap, dt, G.kit.tool ?? 0)
+  drawRig(mineRig, Math.min(BAGS.length - 1, G.kit.bag), 0, G.bag, G.kit.cap, dt, G.kit.tool ?? 0)
 
   // ── presence ──
   sendT -= dt
@@ -498,6 +551,11 @@ function step(dt: number) {
 
 // ───────────────────────── setup ─────────────────────────
 export function setupGame() {
+  mineRig = makeRig()
+  sparks = new Pool('models/fx_spark.glb', 8)
+  coins = new Pool('models/coin.glb', 30)
+  for (let i = 0; i < 6; i++) floats.push(text(HIDE, '', 1.4, '#FFD86A', { billboard: true, outline: '#2A1A00' }))
+  applyBoots(0)
   setVeinHandler((i) => {
     if (G.rulesOpen) return
     G.tapVein = i
@@ -506,17 +564,17 @@ export function setupGame() {
     G.shopOpen = true
     G.shopMsg = ''
   })
-  sparks = new Pool('models/fx_spark.glb', 8)
-  coins = new Pool('models/coin.glb', 30)
-  for (let i = 0; i < 8; i++) floats.push(text(HIDE, '', 1.2, '#FFD86A', { billboard: true, outline: '#2A1A00' }))
-  ring = ent('models/fx_ring.glb')
-  pillar = ent('models/fx_pillar.glb')
-  platform = ent(undefined, HIDE, undefined, V(4, 0.3, 4))
-  MeshCollider.setBox(platform, ColliderLayer.CL_PHYSICS)
-  for (const v of veins) pulse(v.glow, V(0.7, 0.7, 0.7), V(1.25, 1.25, 1.25), 1200 + Math.floor(Math.random() * 900))
-  mine = makeRig()
-  setTower(G.tower)
-
+  setPlotHandler((id) => {
+    G.panel = id
+    G.msg = ''
+  })
+  setLiftHandler(() => {
+    const d = myPlot()
+    if (!d) return banner('Claim a ledge first — the rope lift takes you home', 3)
+    if (myLevel() < CLIFF.liftLevel) return banner(`The rope lift comes with a ${CLIFF.houses[CLIFF.liftLevel].name} — climb for now!`, 4)
+    play('g_portal')
+    void movePlayerTo({ newRelativePosition: plotDoor(d), cameraTarget: V(d.x, d.y + 2, d.z) })
+  })
   bus.on('gb', (d: any) => {
     const id = String(d?.id ?? '').toLowerCase()
     if (!id || id === G.id) return
@@ -533,12 +591,12 @@ export function setupGame() {
     r.m = !!d.m
     r.tk = Math.max(0, Math.min(TOOLS.length - 1, Number(d.k) || 0))
   })
-  bus.on('go', (d: any) => {
-    const id = String(d?.id ?? d?.n ?? '')
-    if (id && id !== G.id) recentDeliveries.set(id, Date.now())
-    feed(`${String(d?.n ?? 'Builder').slice(0, 20)} built ${fmt(Number(d?.a) || 0)} stones`, '#FFD86A')
+  // someone claimed / built / raided: refresh the village now
+  bus.on('gh', (d: any) => {
+    pollT = 99
+    const p = Number(d?.p)
+    if (d?.k === 'raid' && p >= 0) shakeHouse(p)
   })
-  bus.on('gt', (d: any) => banner(`✦ ${TOWERS[Math.max(0, Math.min(10, Number(d?.t) || 0))].name.toUpperCase()} RISES ✦  (${String(d?.n ?? '').slice(0, 20)} laid the stone)`, 6))
 
   engine.addSystem(step)
   engine.addSystem((dt) => {
@@ -546,7 +604,7 @@ export function setupGame() {
       const pl = getPlayer()
       if (pl) {
         G.id = pl.userId.toLowerCase()
-        G.name = (pl.name || 'Hunter').slice(0, 32)
+        G.name = (pl.name || 'Builder').slice(0, 32)
       }
     }
     if (busy) return
@@ -556,7 +614,7 @@ export function setupGame() {
         enterT = 5
         busy = true
         executeTask(async () => {
-          void pingServer()
+          void api.pingServer()
           await connect()
           busy = false
         })
@@ -564,33 +622,31 @@ export function setupGame() {
       return
     }
     pollT += dt
-    if (pollT >= (G.judgment > 0 ? 2 : 5) && !G.offering) {
+    if (pollT >= 6 && !G.depositing && !G.acting) {
       pollT = 0
       busy = true
       executeTask(async () => {
         try {
-          applyState(G.guest ? await publicState() : await myState())
+          applyVillage(G.guest ? await api.publicState() : await api.myState())
         } catch {}
         busy = false
       })
     }
   })
-  // E closes the rules (the cursor is usually locked), then toggles AUTO MINE
+  // E closes the rules / shop; near a vein SPACE mines instead of jumping
   engine.addSystem(() => {
     const e = inputSystem.isTriggered(InputAction.IA_PRIMARY, PointerEventType.PET_DOWN)
     if (G.rulesOpen) {
-      if (e || inputSystem.isTriggered(InputAction.IA_POINTER, PointerEventType.PET_DOWN)) G.rulesOpen = false
+      if (e) G.rulesOpen = false
       return
     }
     if (e && G.shopOpen) G.shopOpen = false
-    // near a vein SPACE mines instead of jumping
     const want: string = G.nearVein ? 'jump' : 'none'
     if (want !== modState) {
       modState = want
-      if (want === 'all') InputModifier.createOrReplace(engine.PlayerEntity, { mode: InputModifier.Mode.Standard({ disableAll: true }) })
-      else if (want === 'jump') InputModifier.createOrReplace(engine.PlayerEntity, { mode: InputModifier.Mode.Standard({ disableJump: true, disableDoubleJump: true, disableGliding: true }) })
+      if (want === 'jump') InputModifier.createOrReplace(engine.PlayerEntity, { mode: InputModifier.Mode.Standard({ disableJump: true, disableDoubleJump: true, disableGliding: true }) })
       else InputModifier.deleteFrom(engine.PlayerEntity)
     }
   })
 }
-export { bagCap, bagTier }
+export { repairPerHp }

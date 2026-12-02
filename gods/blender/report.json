@@ -5,7 +5,7 @@
  },
  "crags": {
   "tris": 6566,
-  "kb": 576
+  "kb": 575
  },
  "vein": {
   "tris": 916,
@@ -282,5 +282,81 @@
  "arrow": {
   "tris": 24,
   "kb": 27
+ },
+ "cliff": {
+  "tris": 18480,
+  "kb": 1500
+ },
+ "holds_0": {
+  "tris": 2322,
+  "kb": 410
+ },
+ "holds_1": {
+  "tris": 2412,
+  "kb": 416
+ },
+ "plot": {
+  "tris": 90,
+  "kb": 249
+ },
+ "sale_sign": {
+  "tris": 36,
+  "kb": 25
+ },
+ "lift": {
+  "tris": 112,
+  "kb": 30
+ },
+ "house_0": {
+  "tris": 46,
+  "kb": 76
+ },
+ "house_1": {
+  "tris": 60,
+  "kb": 28
+ },
+ "house_2": {
+  "tris": 128,
+  "kb": 58
+ },
+ "house_3": {
+  "tris": 224,
+  "kb": 85
+ },
+ "house_4": {
+  "tris": 108,
+  "kb": 57
+ },
+ "house_5": {
+  "tris": 342,
+  "kb": 112
+ },
+ "house_6": {
+  "tris": 1276,
+  "kb": 31
+ },
+ "house_7": {
+  "tris": 1130,
+  "kb": 108
+ },
+ "holds_2": {
+  "tris": 2344,
+  "kb": 411
+ },
+ "guard_1": {
+  "tris": 156,
+  "kb": 32
+ },
+ "guard_2": {
+  "tris": 387,
+  "kb": 22
+ },
+ "guard_3": {
+  "tris": 248,
+  "kb": 30
+ },
+ "rubble": {
+  "tris": 216,
+  "kb": 84
  }
 }

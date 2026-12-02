@@ -2,8 +2,8 @@
   "ecs7": true,
   "runtimeVersion": "7",
   "display": {
-    "title": "WOW — Land of the Gods",
-    "description": "Tap a gold rock to mine. Walk up the Tower of Babel. Build it higher together — the tower rises under your feet, and every builder working at the same time makes everyone's stones count more. Every stone pays you gold (shared with WOW Nightswarm). Eleven stages, from the Crumbling Tower to the Tower of God. Created by @bitcoinisnotall on X.",
+    "title": "WOW — Land of the Gods: Cliff Village",
+    "description": "Mine gold ore, climb the Gods' Cliff and claim one of only 41 ledges as your home. Ore turns into gold in your own home — build it up from a Tent to a Temple of the Gods. Homes crumble if you don't visit, rivals can raid you once a day, so set traps and cannons. Gold is shared with WOW Nightswarm. Created by @bitcoinisnotall on X.",
     "navmapThumbnail": "images/thumbnail.jpg"
   },
   "owner": "",
@@ -67,8 +67,8 @@
       },
       "cameraTarget": {
         "x": 48,
-        "y": 20,
-        "z": 0
+        "y": 30,
+        "z": 7
       }
     }
   ],

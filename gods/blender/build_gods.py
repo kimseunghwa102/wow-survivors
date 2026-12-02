@@ -1363,10 +1363,11 @@ def render_howto():
     out = os.path.join(GODS, 'images')
     shots = {
         'howto_mine': (['vein'], (3.6, 3.0, 6.0), (0, 1.0, 0.5)),
-        'howto_climb': (['tower'], (40, 22, 40), (0, 12, 0)),
-        'howto_build': (['altar_scene'], (5.5, 5, 6.5), (0, 1, 0)),
+        'howto_climb': (['climb'], None, None),
+        'howto_home': (['home'], (-5.5, 4.6, 7.5), (0, 1.6, 0.3)),
     }
-    for name, (parts, eye, look) in shots.items():
+    for name, (parts, eye0, look0) in shots.items():
+        eye, look = eye0, look0
         bpy.ops.wm.read_factory_settings(use_empty=True)
         sc = bpy.context.scene
 
@@ -1378,6 +1379,9 @@ def render_howto():
             for o in bpy.data.objects:
                 if o not in before and o.parent is None and o is not root:
                     o.parent = root
+            for o in bpy.data.objects:
+                if o not in before and 'collider' in o.name:
+                    o.hide_render = True
             root.location = C.to_b(loc)
             root.rotation_euler = (0, 0, math.radians(yaw))
             root.scale = (scale[0], scale[2], scale[1])
@@ -1385,6 +1389,26 @@ def render_howto():
             imp('vein.glb')
             imp('coin.glb', (0.9, 2.6, 1.4), 30, (2, 2, 2))
             imp('tool_pickaxe.glb', (-1.2, 1.6, 2.2), 140)
+        elif parts[0] == 'climb':
+            M = Mats()
+            M.add('rock', '#ffffff', rough=0.93, tex=(tpath('rock.jpg'), tpath('rock_n.jpg')), tile=2.5)
+            M.add('gold', '#F2C14E', metal=0.9, rough=0.25, emit='#FFB020', strength=0.9)
+            M.add('ledge', '#ffffff', rough=0.9, tex=tpath('podium.jpg'), tile=1.5)
+            B = Builder(M)
+            B.box(3, 3, -1.5, 16, 12, 2.0, 'rock')
+            for i in range(8):
+                st = {'x': i * 1.85 - 3.0, 'z': L.HOLD_OFF - 0.5, 'nx': 0, 'nz': 1, 'tx': 1, 'tz': 0, 'y': i * 0.75}
+                _rock_block(B, st, -0.65, 0.65, -0.6, L.HOLD_OFF + 0.75, st['y'], 0.45, 'ledge', 900 + i)
+                B.box(st['x'], st['y'] - 0.04, 1.15, 1.1, 0.08, 0.05, 'gold')
+            B.emit('climbpic')
+            imp('arrow.glb', (10.0, 8.4, 0.9), 0, (0.8, 0.8, 0.8))
+            eye, look = (3.0, 4.0, 14.0), (3.5, 3.2, 0)
+        elif parts[0] == 'home':
+            imp('plot.glb')
+            imp('house_3.glb', (0, 0, 0.25), 0, (0.7, 0.7, 0.7))
+            imp('guard_2.glb')
+            for k in range(7):
+                imp('coin.glb', (-1.0 + math.cos(k) * 0.8, 1.2 + k * 0.4, -2.0 + math.sin(k) * 0.6), k * 50, (1.4, 1.4, 1.4))
         elif parts[0] == 'tower':
             for f in range(36):
                 si = f // 10
@@ -1426,7 +1450,381 @@ def render_howto():
         bpy.ops.render.render(write_still=True)
 
 
-PARTS = {'ramp': build_ramp, 'altar': build_altar, 'arrow': build_arrow, 'howto': render_howto, 'tools': build_tools, 'icons': render_icons, 'keys': make_key_icon, 'chest': build_chest, 'terrain': build_terrain, 'veins': build_veins, 'tower': build_tower, 'god': build_god, 'bags': build_bags, 'fx': build_fx}
+
+
+# ═════════════════════════ THE GODS' CLIFF: massif, climbing holds, house plots, houses ═════════════════════════
+def _frame(st, u, v, y):
+    """local (u along the face, v out from the face line, y) → world, for a route step"""
+    fx, fz = st['x'] - st['nx'] * L.HOLD_OFF, st['z'] - st['nz'] * L.HOLD_OFF
+    return (fx + st['tx'] * u + st['nx'] * v, y, fz + st['tz'] * u + st['nz'] * v)
+
+
+def _rock_block(B, st, u0, u1, v0, v1, ytop, thick, m, seed, apex=1.6):
+    """a rock ledge sticking out of the face: flat top, jagged sides, tapering to a point under it"""
+    j = lambda k, a=0.12: (L._hash1(seed * 31 + k, 77) - 0.5) * 2 * a
+    top = [(u0 + j(0), v0), (u1 + j(1), v0), (u1 + j(2), v1 + j(3, 0.08)), (u0 + j(4), v1 + j(5, 0.08))]
+    mid = [(u + (0.18 if i in (0, 3) else -0.18) * 0 + j(10 + i, 0.15), v + j(20 + i, 0.1)) for i, (u, v) in enumerate(top)]
+    vs = [_frame(st, u, v, ytop) for u, v in top] + [_frame(st, u, v, ytop - thick) for u, v in mid]
+    vs.append(_frame(st, (u0 + u1) / 2 + j(30, 0.3), v0 + (v1 - v0) * 0.25, ytop - thick - apex))
+    fs = [[0, 1, 2, 3], [0, 4, 5, 1], [1, 5, 6, 2], [2, 6, 7, 3], [3, 7, 4, 0], [4, 8, 5], [5, 8, 6], [6, 8, 7], [7, 8, 4]]
+    B.faces(B.a(m), vs, fs)
+
+
+def build_cliff():
+    print('cliff')
+    M = scene()
+    rock = (tpath('rock.jpg'), tpath('rock_n.jpg'))
+    M.add('rock', '#ffffff', rough=0.93, tex=rock, tile=7.0)
+    M.add('summit', '#cdbf9a', rough=0.9, tex=tpath('podium.jpg'), tile=3.0)
+    B = Builder(M)
+    NU, H = 176, L.CLIFF_H
+    ys = [-1.0] + [round(y, 3) for y in np.linspace(0, H, 52)]
+    rows = []
+    for y in ys:
+        a, b = L.cliff_half(max(0, y))
+        P = L.rr_len(a, b, 0.0)
+        row = []
+        for i in range(NU):
+            sp = P * i / NU
+            # carve the face INTO the rock only (the climbing corridor in front stays clear); none at the summit rim
+            k = 1.0 if y < H - 0.6 else 0.0
+            carve = k * (0.75 * L.fbm(sp * 0.11, y * 0.07, 501) + 0.55 * L.fbm(sp * 0.45, y * 0.22, 503) + 0.25 * max(0, math.sin(sp * 0.9 + L.fbm(sp * 0.05, y * 0.3, 505) * 6)))
+            x, z, nx, nz, *_ = L.rr_point(sp, a, b, 0.0)
+            row.append((x - nx * carve, y, z - nz * carve))
+        rows.append(row)
+    vs = [p for row in rows for p in row]
+    fs = []
+    for r in range(len(rows) - 1):
+        for i in range(NU):
+            a0, a1 = r * NU + i, r * NU + (i + 1) % NU
+            fs.append([a0, a1, a1 + NU, a0 + NU])
+    B.faces(B.a('rock'), vs, fs)
+    top = rows[-1]
+    cvs = [(L.CLIFF_C[0], H, L.CLIFF_C[1])] + top
+    B.faces(B.a('summit'), cvs, [[0, 1 + (i + 1) % NU, 1 + i] for i in range(NU)])
+    fix_normals(B.emit('cliff'), 'out')
+    finish('cliff')
+
+
+def build_holds():
+    """one model per route: every jump hold, rest ledge and plot bridge (collider = the visible mesh)"""
+    for r, steps in enumerate(L.ROUTES):
+        print('holds', r)
+        M = scene()
+        M.add('rock', '#ffffff', rough=0.93, tex=(tpath('rock.jpg'), tpath('rock_n.jpg')), tile=2.5)
+        M.add('ledge', '#b9a888', rough=0.9, tex=tpath('podium.jpg'), tile=2.0)
+        M.add('gold', '#F2C14E', metal=0.9, rough=0.25, emit='#FFB020', strength=0.9)
+        M.add('lamp', '#FFE6A0', emit='#FFC24A', strength=5.0)
+        B = Builder(M)
+        for st in steps:
+            y = st['y']
+            seed = r * 1000 + st['i']
+            if 'plot' in st:
+                # the bridge to a house plot: a broad paved ledge out to the plot slab
+                _rock_block(B, st, -1.3, 1.3, -1.4, L.PLOT_IN + 0.35, y, 0.55, 'ledge', seed, apex=1.2)
+                for u in (-1.25, 1.25):
+                    B.box(*_frame(st, u, L.PLOT_IN - 0.1, y + 0.45), 0.12, 0.9, 0.12, 'gold')
+                    B.box(*_frame(st, u, L.PLOT_IN - 0.1, y + 0.98), 0.22, 0.18, 0.22, 'lamp')
+            elif st['kind'] == 'rest':
+                _rock_block(B, st, -L.REST_ALONG / 2, L.REST_ALONG / 2, -1.4, 2.6, y, 0.6, 'ledge', seed, apex=1.8)
+                B.box(*_frame(st, L.REST_ALONG / 2 - 0.3, 2.3, y + 0.55), 0.12, 1.1, 0.12, 'gold')
+                B.box(*_frame(st, L.REST_ALONG / 2 - 0.3, 2.3, y + 1.18), 0.24, 0.2, 0.24, 'lamp')
+            else:
+                w = L.HOLD_ALONG * (0.92 + 0.16 * L._hash1(seed, 5))
+                _rock_block(B, st, -w / 2, w / 2, -1.4, L.HOLD_OFF + L.HOLD_OUT / 2, y, 0.45, 'rock', seed)
+                # a thin gold lip so the next hold reads from below
+                a_ = _frame(st, -w / 2 + 0.1, L.HOLD_OFF + L.HOLD_OUT / 2 + 0.01, y - 0.06)
+                b_ = _frame(st, w / 2 - 0.1, L.HOLD_OFF + L.HOLD_OUT / 2 + 0.01, y - 0.06)
+                B.quad(a_, b_, (b_[0], y + 0.005, b_[2]), (a_[0], y + 0.005, a_[2]), 'gold')
+        B.emit(f'holds{r}')
+        finish(f'holds_{r}')
+
+
+def build_plot():
+    """a floating rock ledge for one house (local: +z out from the cliff, x along the face, top at y = 0)"""
+    print('plot')
+    M = scene()
+    M.add('rock', '#ffffff', rough=0.93, tex=(tpath('rock.jpg'), tpath('rock_n.jpg')), tile=3.0)
+    M.add('top', '#c9b48e', rough=0.9, tex=tpath('podium.jpg'), tile=2.5)
+    M.add('gold', '#F2C14E', metal=0.9, rough=0.25, emit='#FFB020', strength=0.6)
+    B = Builder(M)
+    hx, hz = L.PLOT_ALONG / 2, (L.PLOT_OUT - L.PLOT_IN) / 2
+    B.box(0, -0.25, 0, 2 * hx, 0.5, 2 * hz, 'top')
+    # jagged underside: a ring of points + a deep apex
+    ring = []
+    n = 14
+    for i in range(n):
+        t = 2 * math.pi * i / n
+        rx, rz = hx * 0.96, hz * 0.96
+        c, s_ = math.cos(t), math.sin(t)
+        k = 1 / max(abs(c) / rx, abs(s_) / rz)
+        ring.append((c * k, -0.5, s_ * k))
+    mid = [(x * 0.62 + (L._hash1(i, 91) - 0.5) * 0.6, -1.4 - L._hash1(i, 92) * 0.6, z * 0.62 + (L._hash1(i, 93) - 0.5) * 0.5) for i, (x, _, z) in enumerate(ring)]
+    apex = (0.3, -3.1, -0.3)
+    vs = ring + mid + [apex]
+    fs = [[i, (i + 1) % n, n + (i + 1) % n, n + i] for i in range(n)] + [[n + i, n + (i + 1) % n, 2 * n] for i in range(n)]
+    B.faces(B.a('rock'), vs, fs)
+    # gold kerb around the outer three sides
+    for (x0, z0, x1, z1) in ((-hx, hz - 0.12, hx, hz), (-hx, -hz, -hx + 0.12, hz), (hx - 0.12, -hz, hx, hz)):
+        B.box2(x0, 0, z0, x1, 0.18, z1, 'gold')
+    objs = B.emit('plot')
+    fix_normals([o for o in objs if o.name.startswith('plot_rock')], 'out')
+    finish('plot')
+
+
+def build_sale_sign():
+    print('sign')
+    M = scene()
+    M.add('wood', '#ffffff', rough=0.8, tex=tpath('chest_wood.jpg'), tile=1.0)
+    M.add('gold', '#F2C14E', metal=0.9, rough=0.25, emit='#FFB020', strength=0.8)
+    B = Builder(M)
+    B.box(0, 0.9, 0, 0.14, 1.8, 0.14, 'wood')
+    B.box(0, 1.75, 0, 1.6, 0.8, 0.08, 'wood')
+    B.box(0, 1.75, -0.05, 1.68, 0.88, 0.04, 'gold')
+    B.emit('sign')
+    finish('sale_sign')
+
+
+def build_lift():
+    """the rope lift at the foot of each route: two posts, a beam, a pulley and a rope up the cliff"""
+    print('lift')
+    M = scene()
+    M.add('wood', '#ffffff', rough=0.8, tex=tpath('chest_wood.jpg'), tile=1.0)
+    M.add('gold', '#F2C14E', metal=0.9, rough=0.25, emit='#FFB020', strength=1.0)
+    M.add('rope', '#b8925a', rough=0.9)
+    B = Builder(M)
+    for x in (-1.4, 1.4):
+        B.box(x, 1.8, 0, 0.3, 3.6, 0.3, 'wood', collide=True)
+    B.box(0, 3.7, 0, 3.4, 0.3, 0.36, 'wood')
+    B.cyl(0, 3.2, -0.05, 0.35, 0.1, 'gold', seg=14)
+    B.box(0, 1.55, 0, 0.05, 2.9, 0.05, 'rope')
+    B.box(0, 0.12, 0.0, 1.6, 0.12, 1.6, 'gold')
+    B.emit('lift')
+    finish('lift')
+
+
+# ── the eight homes (local: origin on the plot top, door facing -z = the cliff side, fits x ±3.4, z -2.6..3.3) ──
+HOUSES = ['Tent', 'Wooden Shack', 'Stone Hut', 'Log Cabin', 'Cliff Villa', 'Mansion', 'Golden Palace', 'Temple of the Gods']
+
+
+def _gable(B, x0, x1, z0, z1, y0, ridge, m, over=0.25):
+    """a gable roof: ridge along x"""
+    zc = (z0 + z1) / 2
+    a = (x0 - over, y0, z0 - over)
+    b = (x1 + over, y0, z0 - over)
+    c = (x1 + over, ridge, zc)
+    d = (x0 - over, ridge, zc)
+    e = (x1 + over, y0, z1 + over)
+    f = (x0 - over, y0, z1 + over)
+    B.faces(B.a(m), [a, b, c, d, e, f], [[0, 1, 2, 3], [1, 4, 2], [4, 5, 3, 2], [5, 0, 3]])
+    B.faces(B.a(m), [(x0, y0, z0), (x0, y0, z1), (x0, ridge, zc)], [[0, 1, 2]])
+    B.faces(B.a(m), [(x1, y0, z0), (x1, y0, z1), (x1, ridge, zc)], [[0, 2, 1]])
+
+
+def _windows(B, x0, x1, y, z, n, m, w=0.7, h=0.8, face=-1):
+    for i in range(n):
+        x = x0 + (x1 - x0) * (i + 0.5) / n
+        B.box(x, y, z + face * 0.02, w, h, 0.06, m)
+
+
+def build_houses():
+    for lv, name in enumerate(HOUSES):
+        print('house', lv, name)
+        M = scene()
+        M.add('wood', '#ffffff', rough=0.8, tex=tpath('chest_wood.jpg'), tile=1.4)
+        M.add('stone', '#ffffff', rough=0.9, tex=tpath('podium.jpg'), tile=1.6)
+        M.add('marble', '#ffffff', rough=0.45, tex=tpath('marble.jpg'), tile=2.5)
+        M.add('canvas', '#E7D7B0', rough=0.9)
+        M.add('stripe', '#B8322A', rough=0.8)
+        M.add('roof', '#7A2E22', rough=0.7)
+        M.add('tin', '#8D949C', metal=0.6, rough=0.45)
+        M.add('thatch', '#B8903E', rough=1.0)
+        M.add('white', '#F2EEE6', rough=0.6)
+        M.add('dark', '#2A1E18', rough=0.8)
+        M.add('glass', '#9FD8FF', metal=0.2, rough=0.1, emit='#FFD98A', strength=1.6)
+        M.add('gold', '#F2C14E', metal=1.0, rough=0.2, emit='#FFB020', strength=0.5)
+        M.add('flame', '#FFB347', emit='#FF8A1A', strength=6)
+        M.add('water', '#3FB7E8', metal=0.3, rough=0.05, emit='#2A8FD0', strength=0.4)
+        B = Builder(M)
+        col = B.collider
+        if lv == 0:   # Tent + campfire
+            hw, d, h = 1.6, 1.5, 2.3
+            vs = [(-hw, 0, -d), (hw, 0, -d), (hw, h, 0), (-hw, h, 0), (hw, 0, d), (-hw, 0, d)]
+            B.faces(B.a('canvas'), vs, [[0, 1, 2, 3], [4, 5, 3, 2]])
+            B.faces(B.a('stripe'), [(hw, 0, -d), (hw, 0, d), (hw, h, 0)], [[0, 1, 2]])
+            B.faces(B.a('dark'), [(-hw, 0, -d * 0.55), (-hw, 0, d * 0.55), (-hw, h * 0.55, 0)], [[0, 2, 1]])
+            B.box(0, h + 0.02, 0, 2 * hw + 0.1, 0.06, 0.06, 'stripe')
+            B.box(2.6, 0.12, -1.4, 0.7, 0.24, 0.7, 'stone')
+            B.billboard_cross(2.6, 0.24, -1.4, 0.55, 0.7, 'flame')
+            B.box(-2.4, 0.3, 1.8, 0.6, 0.6, 0.6, 'wood')
+            col(-hw, 0, -d, hw, h * 0.7, d)
+        elif lv == 1:  # Wooden Shack
+            B.box2(-1.9, 0, -1.4, 1.9, 2.5, 1.8, 'wood')
+            B.box(0, 2.75, 0.18, 4.4, 0.08, 3.95, 'tin', pitch=-10)
+            B.box(0.6, 0.95, -1.42, 0.9, 1.9, 0.06, 'dark')
+            B.box(-1.0, 1.5, -1.42, 0.8, 0.7, 0.06, 'glass')
+            B.box(2.5, 0.35, -1.6, 0.7, 0.7, 0.7, 'wood')
+            col(-1.9, 0, -1.4, 1.9, 3.0, 1.8)
+        elif lv == 2:  # Stone Hut
+            B.cyl(0, 0, 0.4, 2.0, 2.8, 'stone', seg=14, smooth=False)
+            B.cyl(0, 2.7, 0.4, 2.6, 2.4, 'thatch', seg=14, r_top=0.0, smooth=False)
+            B.box(0, 1.0, -1.58, 0.95, 2.0, 0.3, 'dark')
+            for a in (-50, 50):
+                x, z = 2.0 * math.sin(math.radians(a)), 0.4 - 2.0 * math.cos(math.radians(a))
+                B.box(x, 1.6, z, 0.55, 0.6, 0.2, 'glass', yaw=-a)
+            col(-1.9, 0, -1.5, 1.9, 4.2, 2.3)
+        elif lv == 3:  # Log Cabin
+            B.box2(-2.6, 0, -1.6, 2.6, 3.0, 2.4, 'wood')
+            for i in range(10):
+                y = 0.15 + i * 0.3
+                B.box(0, y, -1.62, 5.4, 0.08, 0.06, 'dark')
+            _gable(B, -2.6, 2.6, -1.6, 2.4, 3.0, 5.0, 'roof', over=0.35)
+            B.box(1.6, 4.6, 1.2, 0.7, 2.0, 0.7, 'stone')
+            B.box(-0.4, 1.0, -1.64, 1.0, 2.0, 0.08, 'dark')
+            _windows(B, 0.6, 2.4, 1.7, -1.6, 1, 'glass', w=1.0, h=0.9)
+            _windows(B, -2.4, -1.2, 1.7, -1.6, 1, 'glass', w=0.9, h=0.9)
+            B.box2(-2.9, 0, -2.6, 2.9, 0.16, -1.6, 'wood')
+            for x in (-2.8, 2.8):
+                B.box(x, 1.5, -2.5, 0.16, 3.0, 0.16, 'wood')
+            col(-2.6, 0, -1.6, 2.6, 4.6, 2.4)
+        elif lv == 4:  # Cliff Villa
+            B.box2(-3.2, 0, -1.8, 3.2, 3.0, 2.8, 'white')
+            B.box2(-3.3, 3.0, -1.9, 3.3, 3.2, 2.9, 'stone')
+            B.box2(-2.6, 3.2, -0.4, 1.4, 5.8, 2.8, 'white')
+            B.box2(-2.7, 5.8, -0.5, 1.5, 6.0, 2.9, 'stone')
+            B.box2(-3.1, 0.5, -1.84, 3.1, 2.6, -1.8, 'glass')
+            B.box2(-2.4, 3.8, -0.44, 1.2, 5.4, -0.4, 'glass')
+            B.box2(1.6, 3.2, 0.0, 3.1, 3.35, 2.6, 'water')
+            for x in (-3.25, 3.25):
+                B.box(x, 3.65, 0.5, 0.06, 0.9, 4.6, 'glass')
+            col(-3.2, 0, -1.8, 3.2, 3.2, 2.8)
+            col(-2.6, 3.2, -0.4, 1.4, 6.0, 2.8)
+        elif lv == 5:  # Mansion
+            B.box2(-3.2, 0, -1.4, 3.2, 6.2, 3.0, 'white')
+            B.box2(-3.3, 3.0, -1.5, 3.3, 3.2, 3.1, 'stone')
+            # hipped roof
+            vs = [(-3.5, 6.2, -1.7), (3.5, 6.2, -1.7), (3.5, 6.2, 3.3), (-3.5, 6.2, 3.3), (-1.6, 8.8, 0.8), (1.6, 8.8, 0.8)]
+            B.faces(B.a('roof'), vs, [[0, 1, 5, 4], [1, 2, 5], [2, 3, 4, 5], [3, 0, 4]])
+            for x in (-2.4, 2.4):
+                B.box(x, 9.0, 1.6, 0.6, 1.6, 0.6, 'stone')
+            # portico
+            B.box2(-1.8, 0, -2.6, 1.8, 0.2, -1.4, 'marble')
+            for x in (-1.6, -0.55, 0.55, 1.6):
+                B.cyl(x, 0.2, -2.35, 0.2, 5.6, 'marble', seg=10)
+            B.box2(-1.9, 5.8, -2.6, 1.9, 6.2, -1.4, 'marble')
+            B.box(0, 1.2, -1.45, 1.1, 2.4, 0.08, 'dark')
+            _windows(B, -3.0, -1.0, 1.7, -1.4, 2, 'glass', w=0.6, h=1.1)
+            _windows(B, 1.0, 3.0, 1.7, -1.4, 2, 'glass', w=0.6, h=1.1)
+            _windows(B, -3.0, 3.0, 4.7, -1.4, 5, 'glass', w=0.6, h=1.1)
+            col(-3.2, 0, -1.4, 3.2, 7.5, 3.0)
+        elif lv == 6:  # Golden Palace
+            B.box2(-2.6, 0, -1.6, 2.6, 4.8, 2.6, 'white')
+            B.box2(-2.7, 4.8, -1.7, 2.7, 5.1, 2.7, 'gold')
+            B.cyl(0, 5.1, 0.5, 1.6, 1.4, 'white', seg=16)
+            B.sphere(0, 6.5, 0.5, 1.9, 'gold', lon=16, lat=10, ry=2.3)
+            B.cyl(0, 8.6, 0.5, 0.12, 1.6, 'gold', seg=6)
+            B.sphere(0, 10.3, 0.5, 0.25, 'gold', lon=8, lat=6)
+            for (x, z) in ((-3.0, -2.0), (3.0, -2.0), (-3.0, 3.0), (3.0, 3.0)):
+                B.cyl(x, 0, z, 0.55, 6.0, 'white', seg=10)
+                B.sphere(x, 6.6, z, 0.72, 'gold', lon=10, lat=8, ry=0.95)
+                B.cyl(x, 7.4, z, 0.06, 0.8, 'gold', seg=5)
+            B.box(0, 1.4, -1.64, 1.4, 2.8, 0.1, 'gold')
+            _windows(B, -2.4, -1.0, 2.8, -1.6, 1, 'glass', w=0.7, h=1.4)
+            _windows(B, 1.0, 2.4, 2.8, -1.6, 1, 'glass', w=0.7, h=1.4)
+            col(-2.6, 0, -1.6, 2.6, 8.0, 2.6)
+            for (x, z) in ((-3.0, -2.0), (3.0, -2.0), (-3.0, 3.0), (3.0, 3.0)):
+                col(x - 0.55, 0, z - 0.55, x + 0.55, 7.0, z + 0.55)
+        else:          # Temple of the Gods
+            B.box2(-3.4, 0, -2.4, 3.4, 0.25, 3.2, 'marble')
+            B.box2(-3.1, 0.25, -2.1, 3.1, 0.5, 2.9, 'marble')
+            cols = [(x, z) for x in (-2.7, -1.35, 0.0, 1.35, 2.7) for z in (-1.8, 2.6)] + [(x, z) for x in (-2.7, 2.7) for z in (-0.3, 1.1)]
+            for (x, z) in cols:
+                B.cyl(x, 0.5, z, 0.26, 5.4, 'marble', seg=12)
+                B.box(x, 5.95, z, 0.7, 0.2, 0.7, 'gold')
+            B.box2(-1.8, 0.5, -0.6, 1.8, 5.0, 2.0, 'marble')
+            B.box(0, 2.0, -0.62, 1.3, 3.0, 0.08, 'gold')
+            B.box2(-3.2, 6.05, -2.2, 3.2, 6.65, 3.0, 'marble')
+            B.box2(-3.25, 6.65, -2.25, 3.25, 6.8, 3.05, 'gold')
+            _gable(B, -3.2, 3.2, -2.2, 3.0, 6.8, 8.6, 'marble', over=0.1)
+            # the eternal flame + a floating halo
+            B.cyl(0, 8.5, 0.4, 0.5, 0.5, 'gold', seg=10)
+            B.billboard_cross(0, 9.0, 0.4, 1.2, 1.8, 'flame', n=3)
+            B.ring(0, 10.9, 0.4, 1.3, 1.5, 0.1, 'gold', seg=28)
+            col(-1.8, 0.5, -0.6, 1.8, 6.8, 2.0)
+            col(-3.4, 0, -2.4, 3.4, 0.5, 3.2)
+            col(-3.2, 6.05, -2.2, 3.2, 8.0, 3.0)
+            for (x, z) in cols:
+                col(x - 0.26, 0.5, z - 0.26, x + 0.26, 6.05, z + 0.26)
+        B.emit(f'house{lv}')
+        finish(f'house_{lv}')
+
+
+
+
+def build_guards():
+    """home defences (local plot frame, -z = the cliff side where raiders come from): barricade, spike trap, cannon"""
+    hz = (L.PLOT_OUT - L.PLOT_IN) / 2
+    # 1 barricade: crossed spiked logs along the bridge edge
+    M = scene()
+    M.add('wood', '#ffffff', rough=0.8, tex=tpath('chest_wood.jpg'), tile=1.0)
+    M.add('iron', '#5d6168', metal=0.8, rough=0.4)
+    B = Builder(M)
+    for x in (-2.4, -1.2, 1.2, 2.4):
+        B.box(x, 0.55, -hz + 0.5, 0.18, 1.3, 0.18, 'wood', pitch=35)
+        B.box(x, 0.55, -hz + 0.5, 0.18, 1.3, 0.18, 'wood', pitch=-35)
+        B.box(x, 1.05, -hz + 0.05, 0.08, 0.08, 0.4, 'iron')
+    B.box(0, 0.5, -hz + 0.5, 5.2, 0.16, 0.16, 'wood')
+    B.emit('guard1')
+    finish('guard_1')
+    # 2 spike trap: a plate of iron spikes on the path in
+    M = scene()
+    M.add('iron', '#8a8f96', metal=0.9, rough=0.3)
+    M.add('dark', '#2b2a2a', rough=0.7)
+    M.add('red', '#C0281E', emit='#FF2A1A', strength=1.2)
+    B = Builder(M)
+    B.box(0, 0.04, -hz + 1.0, 4.4, 0.08, 1.4, 'dark')
+    for i in range(9):
+        for j in range(3):
+            B.cyl(-2.0 + i * 0.5, 0.08, -hz + 0.55 + j * 0.45, 0.07, 0.45, 'iron', seg=5, r_top=0.0, smooth=False)
+    for x in (-2.25, 2.25):
+        B.box(x, 0.1, -hz + 1.0, 0.1, 0.06, 1.4, 'red')
+    B.emit('guard2')
+    finish('guard_2')
+    # 3 cannon: a bronze barrel on a carriage, aimed at the bridge
+    M = scene()
+    M.add('bronze', '#B07A3A', metal=0.9, rough=0.35)
+    M.add('wood', '#ffffff', rough=0.8, tex=tpath('chest_wood.jpg'), tile=1.0)
+    M.add('iron', '#3c3f44', metal=0.8, rough=0.4)
+    B = Builder(M)
+    for x in (-2.2, 2.2):
+        cx, cz = x, -hz + 1.6
+        B.box(cx, 0.35, cz, 0.9, 0.5, 1.4, 'wood')
+        for sx in (-0.5, 0.5):
+            B.cyl(cx + sx, 0.0, cz, 0.38, 0.12, 'iron', seg=12)
+        # barrel tilted towards -z
+        B.box(cx, 0.85, cz - 0.3, 0.5, 0.5, 1.9, 'bronze', pitch=-8)
+        B.box(cx, 0.85, cz - 1.25, 0.6, 0.6, 0.15, 'iron', pitch=-8)
+    objs = B.emit('guard3')
+    finish('guard_3')
+
+
+def build_rubble():
+    """rubble at the foot of a damaged home (local plot frame)"""
+    print('rubble')
+    M = scene()
+    M.add('stone', '#ffffff', rough=0.9, tex=tpath('podium.jpg'), tile=1.0)
+    M.add('wood', '#ffffff', rough=0.8, tex=tpath('chest_wood.jpg'), tile=1.0)
+    B = Builder(M)
+    for i in range(18):
+        x = (L._hash1(i, 601) - 0.5) * 5.6
+        z = (L._hash1(i, 602) - 0.5) * 4.0
+        sz = 0.25 + L._hash1(i, 603) * 0.5
+        B.box(x, sz / 2, z, sz * 1.3, sz, sz, 'stone' if i % 3 else 'wood', yaw=L._hash1(i, 604) * 90, pitch=(L._hash1(i, 605) - 0.5) * 40)
+    B.emit('rubble')
+    finish('rubble')
+
+
+PARTS = {'guards': build_guards, 'rubble': build_rubble, 'cliff': build_cliff, 'holds': build_holds, 'plot': build_plot, 'sign': build_sale_sign, 'lift': build_lift, 'houses': build_houses, 'ramp': build_ramp, 'altar': build_altar, 'arrow': build_arrow, 'howto': render_howto, 'tools': build_tools, 'icons': render_icons, 'keys': make_key_icon, 'chest': build_chest, 'terrain': build_terrain, 'veins': build_veins, 'tower': build_tower, 'god': build_god, 'bags': build_bags, 'fx': build_fx}
 
 if __name__ == '__main__':
     want = sys.argv[1:] or list(PARTS)

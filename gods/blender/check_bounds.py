@@ -1,3 +1,4 @@
+import math
 """Every mesh, placed as the scene places it, must sit inside the estate: its bounding box corners inside owned parcels
 (strict: all four xz corners) and below the height limit. python3 gods/blender/check_bounds.py"""
 import os, sys, math
@@ -68,28 +69,24 @@ for yw in (-50, 0, 50):
 for v in L.VEINS:
     check('vein', (v['x'], v['y'], v['z']), v['yaw'], tag=f"@{v['x']},{v['z']}")
     check('vein_glow', (v['x'], v['y'] + 1.3, v['z']), 0, scale=(1.25, 1.25, 1.25), tag=f"@{v['x']},{v['z']}")
-tx, tz = L.TOWER
-for f in range(L.FLOORS):
-    r = L.STOREY_R[f // 10]
-    check(f'tower/t10_{f % 10}', (tx, L.PODIUM_H + f * L.FLOOR_H, tz), (f // 10) * 11.25, scale=(r, L.FLOOR_H, r), tag=f'@{f}')
-    check('scaffold', (tx, L.PODIUM_H + f * L.FLOOR_H, tz), 0, scale=(r, L.FLOOR_H * 1.15, r), tag=f'@{f}')
-r = L.STOREY_R[10] * 0.9
-check('crown', (tx, L.PODIUM_H + 110 * L.FLOOR_H, tz), 0, scale=(r, r, r))
-for (x, y, z) in L.CHESTS:
-    check('chest', (x, y, z), (x * 37) % 360, tag=f'@{x},{z}')
+check('cliff')
+for r in range(len(L.ROUTES)):
+    check(f'holds_{r}')
+for p in L.PLOTS:
+    pos = (p['x'], p['y'], p['z'])
+    if not p.get('summit'):
+        check('plot', pos, p['yaw'], tag=f"@{p['id']}")
+        for g in (1, 2, 3):
+            check(f'guard_{g}', pos, p['yaw'], tag=f"@{p['id']}")
+        check('rubble', pos, p['yaw'], tag=f"@{p['id']}")
+        check('sale_sign', (p['x'] + p['tx'] * 2.4 - p['nx'] * 1.9, p['y'], p['z'] + p['tz'] * 2.4 - p['nz'] * 1.9), p['yaw'], tag=f"@{p['id']}")
+    for lv in (0, 5, 6, 7):
+        k = L.HOUSE_SCALE
+        hp_ = (p['x'] + p['nx'] * L.HOUSE_Z, p['y'], p['z'] + p['nz'] * L.HOUSE_Z)
+        check(f'house_{lv}', hp_, p['yaw'], scale=(k, k, k), tag=f"@{p['id']}")
+for st in (r[0] for r in L.ROUTES):
+    check('lift', (st['x'] + st['nx'] * 2.5, 0.0, st['z'] + st['nz'] * 2.5), math.degrees(math.atan2(st['nx'], st['nz'])))
 check('shop', (25.0, 0, 7.0), 90)
-for f in range(L.FLOORS):
-    check(f'ramp_{f // 10:02d}', (tx, L.PODIUM_H + f * L.FLOOR_H, tz), f * 36, tag=f'@{f}')
-for fl in (0, 55, 109, 110):
-    r = L.STOREY_R[min(10, fl // 10)]
-    y = L.PODIUM_H + fl * L.FLOOR_H
-    check('altar', (tx, y + 0.02, tz), 0, scale=(r, 1, r), tag=f'@{fl}')
-    check('fx_ring', (tx, y + 0.08, tz), 0, scale=(1.4, 1, 1.4), tag=f'@{fl}')
-    for yw in (0, 45, 90):
-        check('arrow', (tx, min(y + 5, 84) + 0.4, tz), yw, scale=(2.2, 2.2, 2.2), tag=f'@{fl}')
-for v in L.VEINS:
-    for yw in (0, 45):
-        check('arrow', (v['x'], v['y'] + 4.6, v['z']), yw, scale=(1.2, 1.2, 1.2), tag=f"@{v['x']},{v['z']}")
 print(f'checked {checked} meshes')
 if bad:
     print('OUT OF BOUNDS:')

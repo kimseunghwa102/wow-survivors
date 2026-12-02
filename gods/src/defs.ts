@@ -144,3 +144,37 @@ export function towerOf(total: number, era = 1): Tower {
 }
 
 export const fmt = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e4 ? `${(n / 1e3).toFixed(1)}K` : Math.floor(n).toLocaleString())
+
+/** THE CLIFF VILLAGE (must match server/src/cliff.ts CLIFF) */
+export const CLIFF = {
+  houses: [
+    { name: 'Tent', cost: 0, mult: 1.0, h: 2.3 },
+    { name: 'Wooden Shack', cost: 3_000, mult: 1.15, h: 3.1 },
+    { name: 'Stone Hut', cost: 15_000, mult: 1.3, h: 5.1 },
+    { name: 'Log Cabin', cost: 60_000, mult: 1.5, h: 5.6 },
+    { name: 'Cliff Villa', cost: 250_000, mult: 1.75, h: 6.0 },
+    { name: 'Mansion', cost: 1_000_000, mult: 2.0, h: 9.8 },
+    { name: 'Golden Palace', cost: 4_000_000, mult: 2.5, h: 10.6 },
+    { name: 'Temple of the Gods', cost: 15_000_000, mult: 3.0, h: 11.4 }
+  ],
+  liftLevel: 3,
+  neglectPerDay: 20,
+  raidDamage: 25,
+  guards: [
+    { name: 'Barricade', cost: 3_000, charges: 1, launch: false, desc: 'blocks 1 raid' },
+    { name: 'Spike Trap', cost: 15_000, charges: 2, launch: true, desc: 'blocks 2 raids · throws raiders off' },
+    { name: 'Cannon', cost: 60_000, charges: 5, launch: true, desc: 'blocks 5 raids · blasts raiders off' }
+  ],
+  guardMax: 10,
+  repairMin: 20,
+  repairK: 0.002,
+  campMult: 0.5,
+  boots: [
+    { name: 'Climbing Shoes', cost: 0, jump: 1.6 },
+    { name: 'Leather Boots', cost: 20_000, jump: 2.0 },
+    { name: 'Spring Boots', cost: 150_000, jump: 2.6 },
+    { name: 'Wings of Icarus', cost: 1_000_000, jump: 3.2 }
+  ]
+}
+export const houseValue = (lv: number) => CLIFF.houses.slice(0, Math.max(0, Math.min(7, lv)) + 1).reduce((a, h) => a + h.cost, 0)
+export const repairPerHp = (lv: number) => Math.max(CLIFF.repairMin, Math.round(houseValue(lv) * CLIFF.repairK))

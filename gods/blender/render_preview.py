@@ -25,6 +25,9 @@ def place(name, pos=(0, 0, 0), yaw=0.0, scale=(1, 1, 1)):
     for o in new:
         if o.parent is None:
             o.parent = root
+    for o in new:
+        if 'collider' in o.name:
+            o.hide_render = True
     root.location = to_b(pos)
     root.rotation_euler = (0, 0, math.radians(yaw))
     root.scale = (scale[0], scale[2], scale[1])
@@ -33,16 +36,25 @@ def place(name, pos=(0, 0, 0), yaw=0.0, scale=(1, 1, 1)):
 
 place('terrain')
 place('crags')
-place('podium')
 for v in L.VEINS:
     place('vein', (v['x'], v['y'], v['z']), v['yaw'])
-tx, tz = L.TOWER
-for f in range(FLOORS):
-    r = L.STOREY_R[f // 10]
-    place(f'tower/t{TIER:02d}_{f % 10}', (tx, L.PODIUM_H + f * L.FLOOR_H, tz), (f // 10) * 11.25, (r, L.FLOOR_H, r))
-rt = L.STOREY_R[min(10, FLOORS // 10)]
-place('scaffold', (tx, L.PODIUM_H + FLOORS * L.FLOOR_H, tz), 0, (rt, L.FLOOR_H * 0.6, rt))
-place('crown', (tx, L.PODIUM_H + FLOORS * L.FLOOR_H + 0.5, tz), 0, (rt * 0.6, rt * 0.6, rt * 0.6))
+place('cliff')
+place('holds_0')
+place('holds_1')
+for p in L.PLOTS:
+    lv = (p['id'] * 3) % 8
+    k = L.HOUSE_SCALE
+    hp_ = (p['x'] + p['nx'] * L.HOUSE_Z, p['y'], p['z'] + p['nz'] * L.HOUSE_Z)
+    if not p.get('summit'):
+        place('plot', (p['x'], p['y'], p['z']), p['yaw'])
+        if p['id'] % 4 == 1:
+            place('sale_sign', (p['x'] + p['tx'] * 2.4 - p['nx'] * 1.9, p['y'], p['z'] + p['tz'] * 2.4 - p['nz'] * 1.9), p['yaw'])
+            continue
+        if p['id'] % 5 == 0:
+            place(f'guard_{1 + p["id"] % 3}', (p['x'], p['y'], p['z']), p['yaw'])
+    place(f'house_{lv}', hp_, p['yaw'], (k, k, k))
+for st in (r[0] for r in L.ROUTES):
+    place('lift', (st['x'] + st['nx'] * 2.5, 0.0, st['z'] + st['nz'] * 2.5), __import__('math').degrees(__import__('math').atan2(st['nx'], st['nz'])))
 place('god_body')
 neck = (L.GOD[0], 47.0, L.GOD[1] - 1.5)
 place('god_head', neck, 8)
@@ -59,7 +71,7 @@ bg = nt.nodes['Background']
 sky = nt.nodes.new('ShaderNodeTexSky')
 try:
     sky.sky_type = 'NISHITA'
-    sky.sun_elevation = math.radians(8)
+    sky.sun_elevation = math.radians(30)
     sky.sun_rotation = math.radians(250)
 except Exception:
     pass
@@ -103,6 +115,11 @@ V = {
     'hero': ((22, 9, -12), (40, 34, 44)),
     'mine': ((24, 1.8, 6), (19, 1.2, -2)),
     'aerial': ((40, 85, -60), (34, 10, 30)),
+    'cliff': ((26, 3, -4), (48, 30, 7)),
+    'over': ((6, 58, 36), (48, 34, 4)),
+    'cliffn': ((12, 30, 40), (48, 35, 7)),
+    'climb': ((38, 18, -24), (46, 20, -8)),
+    'top': ((22, 88, -26), (48, 72, 7)),
 }
 for v in views:
     shot(v, *V[v])

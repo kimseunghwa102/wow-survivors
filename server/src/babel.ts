@@ -252,7 +252,7 @@ export async function buyTool(db: Sql, address: string, tier: number) {
   return { ok: true }
 }
 
-async function miner(db: Sql, address: string, name: string) {
+export async function miner(db: Sql, address: string, name: string) {
   let m = (await db.query('SELECT * FROM babel_miners WHERE address = $1', [address])).rows[0]
   if (!m) {
     try {
@@ -262,7 +262,7 @@ async function miner(db: Sql, address: string, name: string) {
   }
   return m
 }
-const meOf = (m: any) => ({ total: n(m?.total), trips: n(m?.trips), eaten: n(m?.eaten), rank: rankOf(n(m?.total)) })
+export const meOf = (m: any) => ({ total: n(m?.total), trips: n(m?.trips), eaten: n(m?.eaten), rank: rankOf(n(m?.total)) })
 
 /** arriving (or coming back after a while): the mining budget starts now */
 export async function babelEnter(db: Sql, address: string, name: string, now = Date.now()) {
@@ -278,7 +278,7 @@ export function allowance(kit: { rate: number; cap: number; rankBonus?: number }
   return Math.max(0, Math.min(kit.cap, Math.floor(kit.rate * (1 + (kit.rankBonus ?? 0)) * BABEL.multCap * Math.max(0, sinceSec))))
 }
 
-async function addGold(db: Sql, address: string, gold: number) {
+export async function addGold(db: Sql, address: string, gold: number) {
   if (gold > 0) await db.query('UPDATE players SET bank = bank + $1, total_gold = total_gold + $1, updated_at = NOW() WHERE address = $2', [Math.floor(gold), address])
 }
 
