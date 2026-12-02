@@ -2,8 +2,8 @@
   "ecs7": true,
   "runtimeVersion": "7",
   "display": {
-    "title": "WOW — Land of the Gods: Cliff Village",
-    "description": "Mine gold ore, climb the Gods' Cliff and claim one of only 41 ledges as your home. Ore turns into gold in your own home — build it up from a Tent to a Temple of the Gods. Homes crumble if you don't visit, rivals can raid you once a day, so set traps and cannons. Gold is shared with WOW Nightswarm. Created by @bitcoinisnotall on X.",
+    "title": "WOW — Land of the Gods: Sky Village",
+    "description": "Mine gold, climb the misty stone pillars and claim one of only 49 ledges as your home. Ore turns into gold in your own home — build it up from a Tent to a Temple of the Gods. Homes crumble if you don't visit, rivals can raid you once a day, so set traps and cannons. English · Español · 日本語 · 한국어 · 中文. Gold is shared with WOW Nightswarm. Created by @bitcoinisnotall on X.",
     "navmapThumbnail": "images/thumbnail.jpg"
   },
   "owner": "",
@@ -66,9 +66,9 @@
         ]
       },
       "cameraTarget": {
-        "x": 48,
+        "x": 45,
         "y": 30,
-        "z": 7
+        "z": 0
       }
     }
   ],

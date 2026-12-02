@@ -15,8 +15,9 @@ import { ARMORY, TOOLS, BAGS, RANKS, NUGGET, CLIFF, fmt, repairPerHp } from './d
 import * as api from './api'
 import type { Kit, Miner, Home, MyHome, News, Village, Full } from './api'
 import { LAYOUT } from './layout'
-import { V, ent, text, setText, veins, setShopHandler, setVeinHandler, setPlotHandler, setLiftHandler, setPlot, shakeHouse, PLOTS, PlotDef, onPlotAt, plotDoor, godLook, Pool, fly, HIDE, arrow, worldStep } from './world'
+import { V, ent, text, setText, veins, setShopHandler, setVeinHandler, setPlotHandler, setLiftHandler, setPlot, shakeHouse, refreshTexts, PLOTS, PlotDef, onPlotAt, plotDoor, godLook, Pool, fly, HIDE, arrow, worldStep } from './world'
 import { play } from './sfx'
+import { t, houseName, guardName, bootName, toolName, onLang } from './i18n'
 
 // ───────────────────────── state ─────────────────────────
 export const G = {
@@ -48,6 +49,7 @@ export const G = {
   banner: '',
   bannerT: 0,
   feed: [] as { text: string; color: string; t: number }[],
+  langOpen: true,
   rulesOpen: true,
   shopOpen: false,
   shopTab: 0,
@@ -208,7 +210,7 @@ function applyFull(r: Full) {
   if (r.kit) {
     if (G.online && r.kit.rank > G.kit.rank) {
       play('g_tierup')
-      later(1.6, () => banner(`⚒ ${RANKS[r.kit.rank].name.toUpperCase()} ⚒  your sack now holds ${r.kit.cap}`, 5))
+      later(1.6, () => banner(t('rankUp', { n: r.kit.cap }), 5))
     }
     G.kit = r.kit
   }
@@ -236,7 +238,7 @@ function applyVillage(v: Village) {
     G.home = v.me
     G.bank = v.me.bank
     applyBoots(v.me.boots)
-    if (was && was.plot >= 0 && v.me.plot < 0) banner('💥 YOUR HOME IS GONE — claim a new ledge', 6)
+    if (was && was.plot >= 0 && v.me.plot < 0) banner(t('homeGone'), 6)
     for (const n of v.me.news ?? []) {
       if (n.at > seenNews) {
         if (seenNews > 0 || Date.now() - n.at < 6 * 3600e3) newsBanner(n)
@@ -245,18 +247,18 @@ function applyVillage(v: Village) {
     seenNews = Math.max(seenNews, ...(v.me.news ?? []).map((n) => n.at), seenNews)
   }
   for (const f of [...(v.feed ?? [])].reverse()) {
-    if (f.at > seenFeed && seenFeed > 0) feed(f.text, f.kind === 'raid' ? '#FF8A6A' : f.kind === 'collapse' ? '#FF5A4A' : '#FFE9A8')
+    if (f.at > seenFeed && seenFeed > 0) feed(t(f.kind === 'raid' ? 'feedRaid' : f.kind === 'collapse' ? 'newsCollapse' : f.kind === 'upgrade' ? 'feedUp' : 'feedClaim'), f.kind === 'raid' ? '#FF8A6A' : f.kind === 'collapse' ? '#FF5A4A' : '#FFE9A8')
   }
   seenFeed = Math.max(seenFeed || 1, ...(v.feed ?? []).map((f) => f.at))
 }
 function newsBanner(n: News) {
   play(n.kind === 'raid' ? 'g_grab' : 'g_offer')
-  banner((n.kind === 'raid' ? '⚔ ' : n.kind === 'blocked' ? '🛡 ' : '') + n.text, 6)
+  banner(t(n.kind === 'raid' ? 'newsRaid' : n.kind === 'blocked' ? 'newsBlocked' : 'homeGone'), 6)
 }
 const firstHomePlaced = () => {
   if (G.firstHome) {
     G.firstHome = false
-    later(1.2, () => banner('Your home! Bring ore here to turn it into gold. Visit at least once a day or it crumbles.', 7))
+    later(1.2, () => banner(t('firstHome'), 7))
   }
 }
 
@@ -271,8 +273,8 @@ function applyBoots(b: number) {
 /** run a server action that answers with the full state */
 function action(label: string, fn: () => Promise<any>, ok?: (r: any) => void) {
   if (G.acting) return
-  if (!G.online) return banner('The save server is waking up — try again in a moment', 3)
-  if (G.guest) return banner('Connect a wallet to own a home (guests can mine and climb)', 4)
+  if (!G.online) return banner(t('wake'), 3)
+  if (G.guest) return banner(t('guestHome'), 4)
   G.acting = true
   G.msg = `${label}…`
   executeTask(async () => {
@@ -298,7 +300,7 @@ export function claimPlot(id: number) {
   const d = PLOTS[id]
   action('claiming', () => api.claim(id, G.name), (r) => {
     play('g_tierup')
-    banner(r.moved ? `You moved to ledge #${id + 1}!` : `Ledge #${id + 1} is yours!`, 4)
+    banner(t('claimed'), 4)
     firstHomePlaced()
     bus.emit('gh', { n: G.name, k: 'claim', p: id })
     void d
@@ -309,8 +311,8 @@ export function upgradeHome() {
   action('building', () => api.upgrade(G.name), (r) => {
     play('g_tierup')
     play('g_rise')
-    banner(`🏠 ${next.name.toUpperCase()} BUILT 🏠  ore pays ×${next.mult} here`, 5)
-    if (r.level === CLIFF.liftLevel) later(2.2, () => banner('ROPE LIFT unlocked — click the lift at the foot of the cliff to ride straight home', 6))
+    banner(`${t('built', { house: houseName(myLevel()) })}  ${t('goldX', { m: next.mult })}`, 5)
+    if (r.level === CLIFF.liftLevel) later(2.2, () => banner(t('lift'), 6))
     const d = myPlot()
     if (d) for (let i = 0; i < 12; i++) coinFly(V(d.x, d.y + 6, d.z), V(d.x + (Math.random() - 0.5) * 4, d.y + 0.5, d.z + (Math.random() - 0.5) * 4), 700, i * 0.05)
     bus.emit('gh', { n: G.name, k: 'up', p: G.home?.plot ?? -1 })
@@ -319,28 +321,28 @@ export function upgradeHome() {
 export function repairHome() {
   action('repairing', () => api.repair(G.name), () => {
     play('g_offer')
-    banner('Repaired! Your home is as good as new.', 3)
+    banner(t('repaired'), 3)
   })
 }
 export function buyGuard(k: number) {
   action('installing', () => api.buyGuard(k, G.name), () => {
     play('g_tierup')
-    banner(`🛡 ${CLIFF.guards[k].name.toUpperCase()} INSTALLED — ${CLIFF.guards[k].desc}`, 4)
+    banner(t('guardOn', { guard: guardName(k) }), 4)
     bus.emit('gh', { n: G.name, k: 'guard', p: G.home?.plot ?? -1 })
   })
 }
-export function buyBoots(t: number) {
-  action('buying', () => api.buyBoots(t, G.name), () => {
+export function buyBoots(tier: number) {
+  action('buying', () => api.buyBoots(tier, G.name), () => {
     play('g_tierup')
-    G.shopMsg = `✓ ${CLIFF.boots[t].name} — you jump ${CLIFF.boots[t].jump} m now`
-    banner(`👢 ${CLIFF.boots[t].name.toUpperCase()} — jump higher!`, 4)
+    G.shopMsg = '✓ ' + t('bootsOn', { boots: bootName(tier), j: CLIFF.boots[tier].jump })
+    banner(t('bootsOn', { boots: bootName(tier), j: CLIFF.boots[tier].jump }), 4)
   })
 }
-export function buyTool(t: number) {
-  action('buying', () => api.buyTool(t, G.name), () => {
+export function buyTool(tier: number) {
+  action('buying', () => api.buyTool(tier, G.name), () => {
     play('g_tierup')
-    G.shopMsg = `✓ ${TOOLS[t].name} — ×${TOOLS[t].mult} mining`
-    banner(`⛏ ${TOOLS[t].name.toUpperCase()} ACQUIRED ⛏  mining ×${TOOLS[t].mult}`, 4)
+    G.shopMsg = '✓ ' + t('toolOn', { tool: toolName(tier), m: TOOLS[tier].mult })
+    banner(t('toolOn', { tool: toolName(tier), m: TOOLS[tier].mult }), 4)
   })
 }
 export function sellAtCamp() {
@@ -349,19 +351,19 @@ export function sellAtCamp() {
   action('selling', () => api.deposit(amount, true, G.name), (r) => {
     G.bag = Math.max(0, G.bag - amount)
     play('g_offer')
-    G.shopMsg = `sold ${fmt(r.accepted)} ore for ${fmt(r.gold)} gold — a home pays double (or more)!`
+    G.shopMsg = '✓ ' + t('stashed', { g: fmt(r.gold) })
   })
 }
 export function raidPlot(id: number) {
   const h = G.homes.get(id)
   if (!h) return
   const d = PLOTS[id]
-  if (!onPlotAt(d, me()) && Vector3.distance(me(), V(d.x, d.y, d.z)) > 7) return banner('Walk onto their ledge to raid it', 3)
+  if (!onPlotAt(d, me()) && Vector3.distance(me(), V(d.x, d.y, d.z)) > 7) return banner(t('walkOnto'), 3)
   action('raiding', () => api.raid(id, G.name), (r) => {
     G.panel = -1
     if (r.blocked) {
       play('g_grab')
-      banner(`🛡 ${r.owner}'s ${r.guard} stopped you!${r.launch ? ' — and threw you off the cliff!' : ''}`, 5)
+      banner(t(r.launch ? 'blocked' : 'blockedSoft', { owner: r.owner }), 5)
       if (r.launch) {
         later(0.4, () => void movePlayerTo({ newRelativePosition: V(LAYOUT.spawn[0] + 2, 0.5, LAYOUT.spawn[1] + 2) }))
       }
@@ -370,8 +372,8 @@ export function raidPlot(id: number) {
     play('g_devour')
     shakeHouse(id)
     spark(V(d.x, d.y + 2, d.z))
-    floatText(V(d.x, d.y + 3, d.z), `⚔ −${r.damage}%   +${fmt(r.loot)} gold`, '#FF8A6A', 2)
-    banner(r.destroyed ? `💥 You destroyed ${r.owner}'s home! The ledge is free.` : `⚔ You smashed ${r.owner}'s home (+${fmt(r.loot)} gold). Next raid in 24 h.`, 5)
+    floatText(V(d.x, d.y + 3, d.z), `-${r.damage}%   +${fmt(r.loot)}`, '#FF8A6A', 2)
+    banner(r.destroyed ? t('destroyed', { owner: r.owner }) : t('smashed', { owner: r.owner, g: fmt(r.loot) }), 5)
     bus.emit('gh', { n: G.name, k: 'raid', p: id, o: r.owner })
   })
 }
@@ -390,10 +392,10 @@ async function stash() {
     applyFull(r)
     if (r.ok === false) throw new Error(r.error)
     G.bag = Math.max(0, G.bag - amount)
-    floatText(V(p.x, p.y + 2.2, p.z), `+${fmt(r.gold)} gold${r.mult > 1 ? `  (×${r.mult} home)` : ''}`, '#FFD86A', 1.7)
-    banner(`+${fmt(r.gold)} gold stashed at home · bank ${fmt(G.bank)}`, 3)
+    floatText(V(p.x, p.y + 2.2, p.z), `${t('stashed', { g: fmt(r.gold) })}${r.mult > 1 ? `  x${r.mult}` : ''}`, '#FFD86A', 1.7)
+    banner(`${t('stashed', { g: fmt(r.gold) })}  ·  ${t('gold')} ${fmt(G.bank)}`, 3)
   } catch (e: any) {
-    banner(`Could not stash: ${String(e?.message ?? e).slice(0, 60)}`, 3)
+    banner(String(e?.message ?? e).slice(0, 70), 3)
   }
   G.depositing = false
 }
@@ -449,7 +451,7 @@ function step(dt: number) {
   const reach = 3.8
   G.nearVein = nv.i >= 0 && nv.d <= reach && p.y < veins[nv.i].y + 3
   if (G.tapVein >= 0 && (flat(p, veins[G.tapVein].x, veins[G.tapVein].z) > reach + 1.2 || G.bag >= G.kit.cap)) G.tapVein = -1
-  const holding = (inputSystem.isPressed(InputAction.IA_POINTER) || inputSystem.isPressed(InputAction.IA_JUMP) || G.tapVein >= 0) && !G.rulesOpen && !G.shopOpen
+  const holding = (inputSystem.isPressed(InputAction.IA_POINTER) || inputSystem.isPressed(InputAction.IA_JUMP) || G.tapVein >= 0) && !G.rulesOpen && !G.langOpen && !G.shopOpen
   G.mining = holding && G.nearVein && G.bag < G.kit.cap
   atkT -= dt
   if (G.mining && atkT <= 0) {
@@ -466,13 +468,13 @@ function step(dt: number) {
     play('g_mine', 0.9 + Math.random() * 0.25)
     later(0.36, () => play('g_coin', 0.95 + Math.random() * 0.2))
     if (nugget) {
-      floatText(V(hitAt.x, hitAt.y + 0.8, hitAt.z), `★ GOLDEN NUGGET ×10 ★`, '#FFF06A', 2.2)
+      floatText(V(hitAt.x, hitAt.y + 0.8, hitAt.z), t('nugget'), '#FFF06A', 2.2)
       for (let i = 0; i < 6; i++) coinFly(hitAt, bagPos(), 420, i * 0.06)
       play('g_tierup', 1.4)
     }
     if (G.bag >= G.kit.cap) {
       play('g_full')
-      banner(myPlot() ? 'SACK FULL — climb home to turn it into gold!' : 'SACK FULL — climb the cliff and claim a ledge!', 3)
+      banner(t(myPlot() ? 'sackFullHome' : 'sackFullClaim'), 3)
       G.tapVein = -1
     }
   }
@@ -518,7 +520,7 @@ function step(dt: number) {
   const goUp = G.bag >= G.kit.cap * 0.999 || (G.bag >= 1 && !G.nearVein && p.y > 1.5)
   let tgt: PlotDef | null = null
   if (goUp) tgt = home ?? (G.guest ? null : bestFree())
-  if (G.rulesOpen || (tgt && on === tgt.id)) at.position = HIDE
+  if (G.rulesOpen || G.langOpen || (tgt && on === tgt.id)) at.position = HIDE
   else if (tgt) {
     at.position = V(tgt.x, Math.min(84, tgt.y + 6) + bob, tgt.z)
     at.scale = V(1.8, 1.8, 1.8)
@@ -556,8 +558,10 @@ export function setupGame() {
   coins = new Pool('models/coin.glb', 30)
   for (let i = 0; i < 6; i++) floats.push(text(HIDE, '', 1.4, '#FFD86A', { billboard: true, outline: '#2A1A00' }))
   applyBoots(0)
+  onLang(() => refreshTexts())
+  refreshTexts()
   setVeinHandler((i) => {
-    if (G.rulesOpen) return
+    if (G.rulesOpen || G.langOpen) return
     G.tapVein = i
   })
   setShopHandler(() => {
@@ -570,8 +574,8 @@ export function setupGame() {
   })
   setLiftHandler(() => {
     const d = myPlot()
-    if (!d) return banner('Claim a ledge first — the rope lift takes you home', 3)
-    if (myLevel() < CLIFF.liftLevel) return banner(`The rope lift comes with a ${CLIFF.houses[CLIFF.liftLevel].name} — climb for now!`, 4)
+    if (!d) return banner(t('claimFirst'), 3)
+    if (myLevel() < CLIFF.liftLevel) return banner(t('liftNeed'), 4)
     play('g_portal')
     void movePlayerTo({ newRelativePosition: plotDoor(d), cameraTarget: V(d.x, d.y + 2, d.z) })
   })
@@ -636,6 +640,7 @@ export function setupGame() {
   // E closes the rules / shop; near a vein SPACE mines instead of jumping
   engine.addSystem(() => {
     const e = inputSystem.isTriggered(InputAction.IA_PRIMARY, PointerEventType.PET_DOWN)
+    if (G.langOpen) return
     if (G.rulesOpen) {
       if (e) G.rulesOpen = false
       return

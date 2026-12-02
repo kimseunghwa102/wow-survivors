@@ -114,20 +114,27 @@ GOD = (32.0, 71.0)            # the colossus (faces south)
 GOD_HEAD_Y = 57.0
 PLATEAU_Y = 5.0               # the God's Quarry floor (upper block)
 PEAK = (73.0, -24.0)          # a tall crag on the SE parcel
+SHOP = (11.5, 19.0)           # the Miner's Shop (faces the arrival)
 
-# ── THE GODS' CLIFF: a giant rock massif in the middle of the valley; two spiral routes of jump holds wrap around it,
-# and floating rock ledges (house plots) hang off its faces. Rounded rectangle, tapering towards the summit.
-CLIFF_C = (48.0, 7.0)
-CLIFF_A = 11.0                # half size along x at the foot
-CLIFF_B = 13.0                # half size along z at the foot
-CLIFF_RC = 2.5                # corner radius
-CLIFF_H = 76.0                # summit height
-CLIFF_TAPER = 3.0             # how much each half size shrinks by the summit
+# ── THE STONE FOREST (Zhangjiajie): tall sandstone pillars rising out of a green, misty valley. Each climbable pillar is a
+# rounded square tapering to its summit; spiral routes of jump holds wrap around it and floating ledges (house plots) hang
+# off its faces; every summit carries one crown plot.
+PILLARS = [
+    dict(c=(45.0, -11.0), a=6.5, b=6.5, rc=2.2, h=72.0, taper=1.5, routes=[0.0, 0.5]),
+    dict(c=(55.5, 8.0), a=5.5, b=5.5, rc=2.2, h=80.0, taper=1.2, routes=[0.25, 0.75]),
+    dict(c=(41.0, 22.0), a=5.5, b=5.5, rc=2.0, h=62.0, taper=1.2, routes=[0.6]),
+    dict(c=(25.0, -3.0), a=5.0, b=5.0, rc=1.8, h=54.0, taper=1.0, routes=[0.4]),
+    dict(c=(14.0, 60.0), a=4.5, b=4.5, rc=1.8, h=58.0, taper=1.0, routes=[0.3]),
+    dict(c=(55.0, 59.0), a=5.0, b=5.0, rc=1.8, h=68.0, taper=1.0, routes=[0.1]),
+]
+# keep old names for the bits that still read them
+CLIFF_C = PILLARS[0]['c']
+CLIFF_H = max(P['h'] for P in PILLARS)
 HOLD_OFF = 1.1                # hold centre: this far out from the face
 HOLD_ALONG, HOLD_OUT = 1.35, 1.5
 RISE = 0.75                   # each hold is this much higher than the last
 PITCH = 1.85                  # centre-to-centre along the face
-REST_EVERY = 8               # a rest ledge after this many holds
+REST_EVERY = 8                # a rest ledge after this many holds
 REST_ALONG = 3.4
 PLOT_IN, PLOT_OUT = 2.4, 7.6  # plot slab spans this band out from the face
 PLOT_ALONG = 6.6
@@ -135,36 +142,52 @@ HOUSE_SCALE = 0.7             # homes are modelled for a 7 m plot and shown at 7
 HOUSE_Z = 0.25                # pushed this far out (local +z) to leave the entry strip free
 
 
-def cliff_half(y):
-    k = max(0.0, min(1.0, y / CLIFF_H))
-    return CLIFF_A - CLIFF_TAPER * k, CLIFF_B - CLIFF_TAPER * k
+def pil_half(P, y):
+    k = max(0.0, min(1.0, y / P['h']))
+    return P['a'] - P['taper'] * k, P['b'] - P['taper'] * k
+
+
+def pil_sd(P, x, z, y=0.0):
+    """signed distance (plan) from a pillar face at height y: <0 inside the rock"""
+    a, b = pil_half(P, y)
+    rc = P['rc']
+    qx, qz = abs(x - P['c'][0]) - (a - rc), abs(z - P['c'][1]) - (b - rc)
+    return math.hypot(max(qx, 0), max(qz, 0)) + min(max(qx, qz), 0) - rc
+
+
+def pillars_sd(x, z, y=0.0, skip=None):
+    """distance to the nearest pillar (above its top counts as far away)"""
+    d = 1e9
+    for P in PILLARS:
+        if P is skip or y > P['h'] + 0.5:
+            continue
+        d = min(d, pil_sd(P, x, z, max(0.0, y)))
+    return d
 
 
 def cliff_sd(x, z, y=0.0):
-    """signed distance (plan) from the cliff face at height y: <0 inside the rock"""
-    a, b = cliff_half(y)
-    qx, qz = abs(x - CLIFF_C[0]) - (a - CLIFF_RC), abs(z - CLIFF_C[1]) - (b - CLIFF_RC)
-    return math.hypot(max(qx, 0), max(qz, 0)) + min(max(qx, qz), 0) - CLIFF_RC
+    return pillars_sd(x, z, y)
 
 
-def rr_len(a, b, off):
-    R = CLIFF_RC + off
-    return 2 * (2 * (a - CLIFF_RC)) + 2 * (2 * (b - CLIFF_RC)) + 2 * math.pi * R
+def rr_len(a, b, off, rc):
+    R = rc + off
+    return 2 * (2 * (a - rc)) + 2 * (2 * (b - rc)) + 2 * math.pi * R
 
 
-def rr_point(s, a, b, off):
-    """walk s metres counter-clockwise (east along the south face first) around the face offset by off.
-    returns x, z, outward normal (nx, nz), tangent (tx, tz), straight (bool), margin to the nearest corner (m)"""
-    cx, cz = CLIFF_C
-    R = CLIFF_RC + off
-    Lx, Lz = 2 * (a - CLIFF_RC), 2 * (b - CLIFF_RC)
+def rr_point(s, a, b, off, P):
+    """walk s metres counter-clockwise (east along the south face first) around a pillar's face offset by off.
+    returns x, z, outward normal (nx, nz), tangent (tx, tz), straight (bool), (s on the segment, segment length)"""
+    cx, cz = P['c']
+    rc = P['rc']
+    R = rc + off
+    Lx, Lz = 2 * (a - rc), 2 * (b - rc)
     arc = math.pi / 2 * R
-    segs = [('s', Lx), ('c', arc, (cx + (a - CLIFF_RC), cz - (b - CLIFF_RC)), -90), ('s', Lz), ('c', arc, (cx + (a - CLIFF_RC), cz + (b - CLIFF_RC)), 0),
-            ('s', Lx), ('c', arc, (cx - (a - CLIFF_RC), cz + (b - CLIFF_RC)), 90), ('s', Lz), ('c', arc, (cx - (a - CLIFF_RC), cz - (b - CLIFF_RC)), 180)]
-    starts = [((cx - (a - CLIFF_RC), cz - b - off), (1, 0), (0, -1)), None, ((cx + a + off, cz - (b - CLIFF_RC)), (0, 1), (1, 0)), None,
-              ((cx + (a - CLIFF_RC), cz + b + off), (-1, 0), (0, 1)), None, ((cx - a - off, cz + (b - CLIFF_RC)), (0, -1), (-1, 0)), None]
-    P = rr_len(a, b, off)
-    s = s % P
+    segs = [('s', Lx), ('c', arc, (cx + (a - rc), cz - (b - rc)), -90), ('s', Lz), ('c', arc, (cx + (a - rc), cz + (b - rc)), 0),
+            ('s', Lx), ('c', arc, (cx - (a - rc), cz + (b - rc)), 90), ('s', Lz), ('c', arc, (cx - (a - rc), cz - (b - rc)), 180)]
+    starts = [((cx - (a - rc), cz - b - off), (1, 0), (0, -1)), None, ((cx + a + off, cz - (b - rc)), (0, 1), (1, 0)), None,
+              ((cx + (a - rc), cz + b + off), (-1, 0), (0, 1)), None, ((cx - a - off, cz + (b - rc)), (0, -1), (-1, 0)), None]
+    Ptot = rr_len(a, b, off, rc)
+    s = s % Ptot
     for i, sg in enumerate(segs):
         L = sg[1]
         if s <= L or i == 7:
@@ -190,7 +213,7 @@ def ground(x, z):
     up = smooth(18, 44, z) if x < 16 else (1.0 if z >= 48 else 0.0)
     y = PLATEAU_Y * up
     # the tower plaza and the arrival are perfectly flat
-    tp = cliff_sd(x, z, 0.0) + OFFER_R
+    tp = pillars_sd(x, z, 0.0) + OFFER_R
     sp = math.hypot(x - SPAWN[0], z - SPAWN[1])
     rough = (fbm(x * 0.09, z * 0.09, 3) - 0.5) * 1.6 + (fbm(x * 0.4, z * 0.4, 9) - 0.5) * 0.35
     rough *= smooth(OFFER_R + 4, OFFER_R + 10, tp) * smooth(SANCTUARY_R, SANCTUARY_R + 5, sp)
@@ -231,14 +254,34 @@ OUTER_H = 70.0   # towering outer walls (scene limit 91.7 m)
 OUTER_CW = 6.5
 
 
+def columns(x, z, cell=5.0):
+    """Worley columns: each cell a stone pillar of its own height, sunk gaps along the cell borders"""
+    i0, j0 = math.floor(x / cell), math.floor(z / cell)
+    best = [(1e9, 0), (1e9, 0)]
+    for di in (-1, 0, 1):
+        for dj in (-1, 0, 1):
+            i, j = i0 + di, j0 + dj
+            px = (i + 0.15 + 0.7 * _hash(i, j, 901)) * cell
+            pz = (j + 0.15 + 0.7 * _hash(i, j, 902)) * cell
+            d = math.hypot(x - px, z - pz)
+            if d < best[0][0]:
+                best = [(d, i * 7919 + j), best[0]]
+            elif d < best[1][0]:
+                best[1] = (d, i * 7919 + j)
+    hcol = 0.42 + 0.58 * _hash(best[0][1], 3, 903)
+    edge = smooth(0.0, 1.1, best[1][0] - best[0][0])
+    return hcol * (0.35 + 0.65 * edge)
+
+
 def _height(x, z):
     d = dist_out(x, z)
     g = ground(x, z)
     do = dist_outer(x, z)
     tall = 0.0
     if do < OUTER_CW:
-        ko = (1 - do / OUTER_CW) ** 1.15
-        tall = g + (OUTER_H + 16 * (fbm(x * 0.05, z * 0.05, 77) - 0.5)) * ko + (fbm(x * 0.25, z * 0.25, 79) - 0.5) * 7 * ko
+        # a wall of stone columns (Zhangjiajie): steep sides, flat green tops, gaps between the columns
+        ko = 1.0 - smooth(OUTER_CW * 0.45, OUTER_CW, do)
+        tall = g + (OUTER_H + 14 * (fbm(x * 0.05, z * 0.05, 77) - 0.5)) * ko * columns(x, z)
     if d >= CW:
         return max(g, tall)
     k = (1 - d / CW)
@@ -270,7 +313,7 @@ def _veins():
     out = []
     avoid = [(SPAWN, 9)] + [((mx, mz), r * 0.8) for (mx, mz, r, h) in MOUNTS]
     for (x, z) in cands:
-        if any(math.hypot(x - a[0], z - a[1]) < r for a, r in avoid) or z > 64 or cliff_sd(x, z, 0.0) < 11:
+        if any(math.hypot(x - a[0], z - a[1]) < r for a, r in avoid) or z > 64 or pillars_sd(x, z, 0.0) < 9 or math.hypot(x - SHOP[0], z - SHOP[1]) < 6:
             continue
         if any(math.hypot(x - v[0], z - v[1]) < 8.5 for v in out):
             continue
@@ -322,34 +365,44 @@ def _hash1(i, s):
 
 
 def _routes():
-    """two spiral climbing routes (half a lap apart) of jump holds with a rest ledge every REST_EVERY holds"""
+    """spiral climbing routes of jump holds (a rest ledge every REST_EVERY holds) around every pillar"""
     routes = []
-    P0 = rr_len(CLIFF_A, CLIFF_B, HOLD_OFF)
-    # route A starts on the west face (near the spawn), route B half a lap later on the east face
-    starts = [P0 * 0.86, P0 * 0.19, P0 * 0.53]
-    for r, s0 in enumerate(starts):
-        steps = []
-        s, y, k, i = s0, ground(*rr_point(s0, CLIFF_A, CLIFF_B, HOLD_OFF)[:2]) + RISE, 0, 0
-        while True:
-            a, b = cliff_half(y)
-            P = rr_len(a, b, HOLD_OFF)
-            x, z, nx, nz, tx, tz, straight, margin = rr_point(s * P / P0, a, b, HOLD_OFF)
-            kind = 'rest' if (k == REST_EVERY and y < CLIFF_H - 4) else 'hold'
-            steps.append({'kind': kind, 'x': round(x, 3), 'z': round(z, 3), 'y': round(y, 3), 'nx': round(nx, 4), 'nz': round(nz, 4),
-                          'tx': round(tx, 4), 'tz': round(tz, 4), 'straight': straight, 'seg': [round(margin[0], 3), round(margin[1], 3)], 'i': i, 's': s})
-            if y >= CLIFF_H - RISE * 0.6:
-                break
-            if kind == 'rest':
-                s += REST_ALONG / 2 + HOLD_ALONG / 2 + (PITCH - HOLD_ALONG)
-                k = 0
-            else:
-                jit = (_hash1(i, 300 + r) - 0.5) * 0.4
-                s += PITCH + jit if k + 1 < REST_EVERY else REST_ALONG / 2 + HOLD_ALONG / 2 + (PITCH - HOLD_ALONG)
-                k += 1
-            y = min(CLIFF_H - 0.2, y + RISE)
-            i += 1
-        routes.append(steps)
+    for pi, P in enumerate(PILLARS):
+        P0 = rr_len(P['a'], P['b'], HOLD_OFF, P['rc'])
+        for f0 in P['routes']:
+            r = len(routes)
+            steps = []
+            s0 = P0 * f0
+            s, k, i = s0, 0, 0
+            y = ground(*rr_point(s0, P['a'], P['b'], HOLD_OFF, P)[:2]) + RISE
+            while True:
+                a, b = pil_half(P, y)
+                Pn = rr_len(a, b, HOLD_OFF, P['rc'])
+                x, z, nx, nz, tx, tz, straight, seg = rr_point(s * Pn / P0, a, b, HOLD_OFF, P)
+                kind = 'rest' if (k == REST_EVERY and y < P['h'] - 4) else 'hold'
+                steps.append({'kind': kind, 'x': round(x, 3), 'z': round(z, 3), 'y': round(y, 3), 'nx': round(nx, 4), 'nz': round(nz, 4),
+                              'tx': round(tx, 4), 'tz': round(tz, 4), 'straight': straight, 'seg': [round(seg[0], 3), round(seg[1], 3)],
+                              'i': i, 's': s, 'pillar': pi})
+                if y >= P['h'] - RISE * 0.6:
+                    break
+                if kind == 'rest':
+                    s += REST_ALONG / 2 + HOLD_ALONG / 2 + (PITCH - HOLD_ALONG)
+                    k = 0
+                else:
+                    jit = (_hash1(i, 300 + r) - 0.5) * 0.4
+                    s += PITCH + jit if k + 1 < REST_EVERY else REST_ALONG / 2 + HOLD_ALONG / 2 + (PITCH - HOLD_ALONG)
+                    k += 1
+                y = min(P['h'] - 0.2, y + RISE)
+                i += 1
+            routes.append(steps)
     return routes
+
+
+CHESTS = []
+
+
+def _hash1(i, s):
+    return _hash(i, 0, s)
 
 
 ROUTES = _routes()
@@ -357,7 +410,7 @@ ROUTES = _routes()
 
 def plot_price(y, summit=False):
     if summit:
-        return 1_000_000
+        return 1_000_000 if y >= 75 else 400_000 if y >= 65 else 150_000
     for lim, p in ((14, 0), (26, 5_000), (38, 20_000), (50, 60_000), (62, 150_000)):
         if y < lim:
             return p
@@ -365,16 +418,17 @@ def plot_price(y, summit=False):
 
 
 def _plots():
-    """house plots: floating rock ledges off the straight faces, each joined to one step of a route by a stone bridge"""
+    """house plots: floating ledges off the straight faces, each joined to one step of a route by a stone bridge"""
     out = []
-    cands = [(st['y'], r, st) for r, steps in enumerate(ROUTES) for st in steps if st['straight'] and 4.0 < st['y'] < CLIFF_H - 6]
+    cands = [(st['y'], r, st) for r, steps in enumerate(ROUTES) for st in steps if st['straight'] and 4.0 < st['y'] < PILLARS[st['pillar']]['h'] - 6]
     cands.sort(key=lambda c: (c[0], c[1]))
     last = {}
     for y, r, st in cands:
+        P = PILLARS[st['pillar']]
         if st['i'] - last.get(r, -99) < 4:
             continue
         u0, L = st['seg']
-        lo, hi = -CLIFF_RC + 0.3 + PLOT_ALONG / 2, L + CLIFF_RC - 0.3 - PLOT_ALONG / 2
+        lo, hi = -P['rc'] + 0.3 + PLOT_ALONG / 2, L + P['rc'] - 0.3 - PLOT_ALONG / 2
         if lo > hi:
             continue
         uc = min(hi, max(lo, u0))
@@ -383,19 +437,24 @@ def _plots():
         d = (PLOT_IN + PLOT_OUT) / 2 - HOLD_OFF
         cx, cz = st['x'] + st['nx'] * d + st['tx'] * (uc - u0), st['z'] + st['nz'] * d + st['tz'] * (uc - u0)
         corners = []
-        for u in (-PLOT_ALONG / 2 - 0.3, PLOT_ALONG / 2 + 0.3):
-            for v in (-(PLOT_OUT - PLOT_IN) / 2 - 0.3, (PLOT_OUT - PLOT_IN) / 2 + 0.3):
+        for u in (-PLOT_ALONG / 2 - 0.3, 0, PLOT_ALONG / 2 + 0.3):
+            for v in (-(PLOT_OUT - PLOT_IN) / 2 - 0.3, 0, (PLOT_OUT - PLOT_IN) / 2 + 0.3):
                 corners.append((cx + st['tx'] * u + st['nx'] * v, cz + st['tz'] * u + st['nz'] * v))
         if not all(owned(px, pz) for px, pz in corners):
             continue
-        if y < 16 and math.hypot(cx - 25, cz - 7) < 9:
+        # clear of the valley walls (and of every OTHER pillar and its climbing corridor, plot height to roof)
+        if any(dist_outer(px, pz) < OUTER_CW + 0.5 and height(px, pz) > y - 3.5 for px, pz in corners):
+            continue
+        if any(pillars_sd(px, pz, yy, skip=P) < 3.2 for px, pz in corners for yy in (y - 3, y, y + 5, y + 9)):
+            continue
+        if y < 16 and math.hypot(cx - SHOP[0], cz - SHOP[1]) < 9:
             continue
         if any(math.hypot(o['x'] - cx, o['z'] - cz) < PLOT_ALONG + 0.5 and abs(o['y'] - y) < 12.0 for o in out):
             continue
         last[r] = st['i']
         st['plot'] = len(out)
         yaw = math.degrees(math.atan2(st['nx'], st['nz']))
-        out.append({'x': round(cx, 2), 'z': round(cz, 2), 'y': round(y, 2), 'yaw': round(yaw, 1), 'route': r, 'step': st['i'],
+        out.append({'x': round(cx, 2), 'z': round(cz, 2), 'y': round(y, 2), 'yaw': round(yaw, 1), 'route': r, 'step': st['i'], 'pillar': st['pillar'],
                     'nx': st['nx'], 'nz': st['nz'], 'tx': st['tx'], 'tz': st['tz'], 'rx': st['x'], 'rz': st['z'], 'price': plot_price(y)})
     order = sorted(range(len(out)), key=lambda i: (out[i]['y'], out[i]['route']))
     remap = {old: new for new, old in enumerate(order)}
@@ -406,11 +465,10 @@ def _plots():
         for st in steps:
             if 'plot' in st:
                 st['plot'] = remap[st['plot']]
-    # the summit: four crown plots
-    for dx, dz in ((-4.2, -4.6), (4.2, -4.6), (-4.2, 4.6), (4.2, 4.6)):
-        yaw = 180.0 if dz < 0 else 0.0
-        out.append({'id': len(out), 'x': CLIFF_C[0] + dx, 'z': CLIFF_C[1] + dz, 'y': CLIFF_H, 'yaw': yaw, 'route': -1, 'step': -1,
-                    'nx': 0, 'nz': -1 if dz < 0 else 1, 'tx': 1, 'tz': 0, 'rx': CLIFF_C[0], 'rz': CLIFF_C[1], 'price': plot_price(CLIFF_H, True), 'summit': True})
+    # every summit: one crown plot
+    for pi, P in enumerate(PILLARS):
+        out.append({'id': len(out), 'x': P['c'][0], 'z': P['c'][1], 'y': P['h'], 'yaw': 180.0, 'route': -1, 'step': -1, 'pillar': pi,
+                    'nx': 0, 'nz': -1, 'tx': -1, 'tz': 0, 'rx': P['c'][0], 'rz': P['c'][1], 'price': plot_price(P['h'], True), 'summit': True})
     return out
 
 
@@ -427,8 +485,9 @@ def write_ts():
         'plateauY': PLATEAU_Y,
         'veins': VEINS,
         'chests': CHESTS,
-        'cliff': {'x': CLIFF_C[0], 'z': CLIFF_C[1], 'a': CLIFF_A, 'b': CLIFF_B, 'h': CLIFF_H, 'taper': CLIFF_TAPER, 'rc': CLIFF_RC,
-                  'plotIn': PLOT_IN, 'plotOut': PLOT_OUT, 'plotAlong': PLOT_ALONG,
+        'shop': SHOP,
+        'pillars': [{'x': P['c'][0], 'z': P['c'][1], 'a': P['a'], 'h': P['h']} for P in PILLARS],
+        'cliff': {'plotIn': PLOT_IN, 'plotOut': PLOT_OUT, 'plotAlong': PLOT_ALONG,
                   'starts': [{'x': rt[0]['x'], 'z': rt[0]['z'], 'y': rt[0]['y'], 'nx': rt[0]['nx'], 'nz': rt[0]['nz']} for rt in ROUTES]},
         'plots': PLOTS,
         'cells': sorted(CELLS)

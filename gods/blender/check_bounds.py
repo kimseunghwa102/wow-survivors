@@ -59,7 +59,7 @@ def check(name, pos=(0, 0, 0), yaw=0.0, pitch=0.0, scale=(1, 1, 1), tag=''):
 
 check('terrain')
 check('crags')
-check('podium')
+
 check('god_body')
 neck = (L.GOD[0], 47.0, L.GOD[1] - 1.5)
 for yw in (-50, 0, 50):
@@ -70,8 +70,9 @@ for v in L.VEINS:
     check('vein', (v['x'], v['y'], v['z']), v['yaw'], tag=f"@{v['x']},{v['z']}")
     check('vein_glow', (v['x'], v['y'] + 1.3, v['z']), 0, scale=(1.25, 1.25, 1.25), tag=f"@{v['x']},{v['z']}")
 check('cliff')
-for r in range(len(L.ROUTES)):
-    check(f'holds_{r}')
+check('holds')
+check('trees')
+check('fog')
 for p in L.PLOTS:
     pos = (p['x'], p['y'], p['z'])
     if not p.get('summit'):
@@ -86,7 +87,7 @@ for p in L.PLOTS:
         check(f'house_{lv}', hp_, p['yaw'], scale=(k, k, k), tag=f"@{p['id']}")
 for st in (r[0] for r in L.ROUTES):
     check('lift', (st['x'] + st['nx'] * 2.5, 0.0, st['z'] + st['nz'] * 2.5), math.degrees(math.atan2(st['nx'], st['nz'])))
-check('shop', (25.0, 0, 7.0), 90)
+check('shop', (L.SHOP[0], 0, L.SHOP[1]), 180)
 print(f'checked {checked} meshes')
 if bad:
     print('OUT OF BOUNDS:')

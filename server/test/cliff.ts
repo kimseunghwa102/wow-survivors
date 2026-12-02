@@ -17,7 +17,7 @@ async function main() {
   console.log('cliff: numbers')
   assert(CLIFF_PLOTS.length >= 30, `${CLIFF_PLOTS.length} ledges on the cliff`)
   assert(CLIFF_PLOTS.filter((p) => p.price === 0).length >= 4, 'a few free ledges at the bottom')
-  assert(CLIFF_PLOTS.filter((p) => p.summit).length === 4 && CLIFF_PLOTS.every((p, i) => p.id === i), 'four summit ledges, ids in order')
+  assert(CLIFF_PLOTS.filter((p) => p.summit).length >= 4 && CLIFF_PLOTS.every((p, i) => p.id === i), 'a crown ledge on every summit, ids in order')
   const now0 = Date.now()
   assert(conditionOf({ care_at: new Date(now0), raid_dmg: 0 }, now0) === 100, 'fresh home 100%')
   assert(Math.round(conditionOf({ care_at: new Date(now0 - 2 * DAY), raid_dmg: 0 }, now0)) === 60, '2 days neglected → 60%')

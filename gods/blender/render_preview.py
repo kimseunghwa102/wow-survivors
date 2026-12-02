@@ -39,15 +39,16 @@ place('crags')
 for v in L.VEINS:
     place('vein', (v['x'], v['y'], v['z']), v['yaw'])
 place('cliff')
-place('holds_0')
-place('holds_1')
+place('holds')
+place('trees')
+place('fog')
 for p in L.PLOTS:
     lv = (p['id'] * 3) % 8
     k = L.HOUSE_SCALE
     hp_ = (p['x'] + p['nx'] * L.HOUSE_Z, p['y'], p['z'] + p['nz'] * L.HOUSE_Z)
     if not p.get('summit'):
         place('plot', (p['x'], p['y'], p['z']), p['yaw'])
-        if p['id'] % 4 == 1:
+        if p['id'] % 3 == 1:
             place('sale_sign', (p['x'] + p['tx'] * 2.4 - p['nx'] * 1.9, p['y'], p['z'] + p['tz'] * 2.4 - p['nz'] * 1.9), p['yaw'])
             continue
         if p['id'] % 5 == 0:
@@ -116,7 +117,8 @@ V = {
     'mine': ((24, 1.8, 6), (19, 1.2, -2)),
     'aerial': ((40, 85, -60), (34, 10, 30)),
     'cliff': ((26, 3, -4), (48, 30, 7)),
-    'over': ((6, 58, 36), (48, 34, 4)),
+    'over': ((8, 62, 40), (46, 30, 4)),
+    'valley': ((12, 3, 8), (45, 30, 10)),
     'cliffn': ((12, 30, 40), (48, 35, 7)),
     'climb': ((38, 18, -24), (46, 20, -8)),
     'top': ((22, 88, -26), (48, 72, 7)),

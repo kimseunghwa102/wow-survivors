@@ -7,6 +7,7 @@ import { Vector3, Quaternion, Color3, Color4 } from '@dcl/sdk/math'
 import { teleportTo } from '~system/RestrictedActions'
 import { LAYOUT } from './layout'
 import { CASTLE, CLIFF, fmt } from './defs'
+import { t, houseName } from './i18n'
 import type { Home } from './api'
 import { play } from './sfx'
 
@@ -50,7 +51,7 @@ function light(pos: Vector3, color: string, intensity: number, range: number) {
 
 // ───────────────────────── the land ─────────────────────────
 /** the Miner's Shop stall (faces the arrival) */
-export const SHOP = { x: 25.0, z: 7.0, yaw: 90 }
+export const SHOP = { x: LAYOUT.shop[0], z: LAYOUT.shop[1], yaw: 180 }
 export let onShop: (() => void) | null = null
 let onVein: ((i: number) => void) | null = null
 export function setVeinHandler(fn: (i: number) => void) {
@@ -59,11 +60,13 @@ export function setVeinHandler(fn: (i: number) => void) {
 export function setShopHandler(fn: () => void) {
   onShop = fn
 }
+const veinEnts: Entity[] = []
+const langTexts: { e: Entity; fn: () => string }[] = []
 export const veins: { e: Entity; glow: Entity; x: number; y: number; z: number; sx: number; sz: number }[] = []
 
 export function buildWorld() {
   // a fixed golden dusk: the god glows against the sunset
-  SkyboxTime.createOrReplace(engine.RootEntity, { fixedTime: 63000 })
+  SkyboxTime.createOrReplace(engine.RootEntity, { fixedTime: 47000 })
   const land = ent()
   Transform.getMutable(land).position = V(0, 0, 0)
   GltfContainer.create(land, { src: 'models/terrain.glb', visibleMeshesCollisionMask: PHYS, invisibleMeshesCollisionMask: 0 })
@@ -74,14 +77,14 @@ export function buildWorld() {
     const e = ent(undefined, V(v.x, v.y, v.z), yawQ(v.yaw))
     GltfContainer.create(e, { src: 'models/vein.glb', visibleMeshesCollisionMask: PHYS | PTR, invisibleMeshesCollisionMask: 0 })
     const idx = veins.length
-    pointerEventsSystem.onPointerDown({ entity: e, opts: { button: InputAction.IA_POINTER, hoverText: 'TAP TO MINE', maxDistance: 12 } }, () => onVein && onVein(idx))
+    pointerEventsSystem.onPointerDown({ entity: e, opts: { button: InputAction.IA_POINTER, hoverText: t('tapMine'), maxDistance: 12 } }, () => onVein && onVein(idx))
+    veinEnts.push(e)
     const glow = ent('models/vein_glow.glb', V(v.x, v.y + 1.3, v.z))
     veins.push({ e, glow, x: v.x, y: v.y, z: v.z, sx: v.sx, sz: v.sz })
   }
 
   // lights: braziers, the arrival, the quarry, the god's face
-  light(V(CL.x, 6, CL.z - CL.b - 6), '#FFB040', 6, 22)
-  light(V(CL.x, 6, CL.z + CL.b + 6), '#FFB040', 6, 22)
+  for (const pl of LAYOUT.pillars.slice(0, 3)) light(V(pl.x, 8, pl.z - pl.a - 5), '#FFE0A0', 4, 20)
   light(V(LAYOUT.spawn[0], 3, LAYOUT.spawn[1]), '#B48CFF', 3, 10)
   light(V(32, 12, 56), '#FFC860', 8, 30)
   light(V(NECK.x, NECK.y + 10, NECK.z - 14), '#FFE2A0', 10, 28)
@@ -90,7 +93,7 @@ export function buildWorld() {
   const [px, pz] = LAYOUT.portal
   const portal = ent('models/fx_r_portal.glb', V(px, 2.2, pz), yawQ(45))
   Tween.setRotateContinuous(portal, Quaternion.multiply(yawQ(45), Quaternion.fromEulerDegrees(0, 0, -1)), 60)
-  text(V(px, 5.0, pz), 'RETURN TO WOW NIGHTSWARM\n<size=60%>level up there · click the rift</size>', 1.9, '#E8C8FF', { billboard: true, outline: '#14001E' })
+  langTexts.push({ e: text(V(px, 5.0, pz), '', 1.9, '#E8C8FF', { billboard: true, outline: '#14001E' }), fn: () => t('portal') })
   const hit = ent(undefined, V(px, 2.2, pz), yawQ(45), V(3.2, 4.2, 0.4))
   MeshCollider.setBox(hit, PTR)
   pointerEventsSystem.onPointerDown({ entity: hit, opts: { button: InputAction.IA_POINTER, hoverText: 'Return to WOW Nightswarm', maxDistance: 12 } }, () => goCastle())
@@ -98,12 +101,12 @@ export function buildWorld() {
   // arrival signs
   const [sx, sz] = LAYOUT.spawn
   text(V(sx + 1.5, 6.2, sz + 3.5), 'WOW — LAND OF THE GODS', 4.2, '#FFE9A8', { billboard: true, outline: '#3A2400' })
-  text(V(sx + 1.5, 5.2, sz + 3.5), 'mine gold · climb the cliff · build your home', 1.8, '#FFF6D8', { billboard: true, outline: '#2A1A00' })
+  langTexts.push({ e: text(V(sx + 1.5, 5.2, sz + 3.5), '', 2.0, '#FFF6D8', { billboard: true, outline: '#2A1A00' }), fn: () => `${t('mine')} → ${t('climb')} → ${t('home')}` })
   // THE MINER'S SHOP by the arrival
   const shop = ent(undefined, V(SHOP.x, 0, SHOP.z), yawQ(SHOP.yaw))
   GltfContainer.create(shop, { src: 'models/shop.glb', visibleMeshesCollisionMask: PHYS | PTR, invisibleMeshesCollisionMask: 0 })
-  pointerEventsSystem.onPointerDown({ entity: shop, opts: { button: InputAction.IA_POINTER, hoverText: "THE MINER'S SHOP — buy mining machines", maxDistance: 10 } }, () => onShop && onShop())
-  text(V(SHOP.x, 3.6, SHOP.z), "⛏ THE MINER'S SHOP ⛏\n<size=60%>pickaxe · drill · dynamite · excavator</size>", 1.8, '#FFD86A', { billboard: true, outline: '#2A1A00' })
+  pointerEventsSystem.onPointerDown({ entity: shop, opts: { button: InputAction.IA_POINTER, hoverText: "MINER'S SHOP", maxDistance: 10 } }, () => onShop && onShop())
+  langTexts.push({ e: text(V(SHOP.x, 3.6, SHOP.z), '', 1.8, '#FFD86A', { billboard: true, outline: '#2A1A00' }), fn: () => t('shopSign') })
   const tools = ['models/tool_pickaxe.glb', 'models/tool_drill.glb', 'models/tool_dynamite.glb']
   for (let i = 0; i < 3; i++) {
     const a = ((SHOP.yaw + 90) * Math.PI) / 180
@@ -128,6 +131,7 @@ type PlotEnt = { def: PlotDef; house: Entity; guard: Entity; rubble: Entity; sig
 export const plotEnts: PlotEnt[] = []
 let onPlot: ((id: number) => void) | null = null
 let onLift: (() => void) | null = null
+const liftEnts: Entity[] = []
 export function setPlotHandler(fn: (id: number) => void) {
   onPlot = fn
 }
@@ -138,7 +142,7 @@ export function setLiftHandler(fn: () => void) {
 export function plotPoint(d: PlotDef, u: number, y: number, v: number) {
   return V(d.x + d.tx * u + d.nx * v, d.y + y, d.z + d.tz * u + d.nz * v)
 }
-export const plotHalf = (d: PlotDef) => (d.summit ? { u: 3.9, v: 4.3 } : { u: CL.plotAlong / 2, v: (CL.plotOut - CL.plotIn) / 2 })
+export const plotHalf = (d: PlotDef) => (d.summit ? { u: 3.4, v: 3.4 } : { u: CL.plotAlong / 2, v: (CL.plotOut - CL.plotIn) / 2 })
 /** where you stand when you arrive at a plot (the entry strip on the cliff side) */
 export const plotDoor = (d: PlotDef) => plotPoint(d, 0, 0.3, -plotHalf(d).v + 0.6)
 /** is `p` standing on this plot? */
@@ -154,17 +158,21 @@ export function onPlotAt(d: PlotDef, p: Vector3) {
 function setupCliff() {
   const cliff = ent(undefined, V(0, 0, 0))
   GltfContainer.create(cliff, { src: 'models/cliff.glb', visibleMeshesCollisionMask: PHYS, invisibleMeshesCollisionMask: 0 })
+  const holds = ent(undefined, V(0, 0, 0))
+  GltfContainer.create(holds, { src: 'models/holds.glb', visibleMeshesCollisionMask: PHYS, invisibleMeshesCollisionMask: 0 })
+  const trees = ent(undefined, V(0, 0, 0))
+  GltfContainer.create(trees, { src: 'models/trees.glb', visibleMeshesCollisionMask: PHYS, invisibleMeshesCollisionMask: 0 })
+  ent('models/fog.glb', V(0, 0, 0))
   for (let r = 0; r < CL.starts.length; r++) {
-    const h = ent(undefined, V(0, 0, 0))
-    GltfContainer.create(h, { src: `models/holds_${r}.glb`, visibleMeshesCollisionMask: PHYS, invisibleMeshesCollisionMask: 0 })
     // the foot of each route: a rope lift + a sign
     const st = CL.starts[r]
     const yaw = (Math.atan2(st.nx, st.nz) * 180) / Math.PI
     const lp = V(st.x + st.nx * 2.5, 0, st.z + st.nz * 2.5)
     const lift = ent(undefined, lp, yawQ(yaw))
     GltfContainer.create(lift, { src: 'models/lift.glb', visibleMeshesCollisionMask: PHYS | PTR, invisibleMeshesCollisionMask: PHYS })
-    pointerEventsSystem.onPointerDown({ entity: lift, opts: { button: InputAction.IA_POINTER, hoverText: 'ROPE LIFT — straight up to your home', maxDistance: 8 } }, () => onLift && onLift())
-    text(V(lp.x, 4.6, lp.z), `⬆ CLIMB ⬆\n<size=55%>jump from rock to rock · rope lift: ${CLIFF.houses[CLIFF.liftLevel].name}+</size>`, 1.6, '#FFD86A', { billboard: true, outline: '#2A1A00' })
+    pointerEventsSystem.onPointerDown({ entity: lift, opts: { button: InputAction.IA_POINTER, hoverText: 'ROPE LIFT', maxDistance: 8 } }, () => onLift && onLift())
+    liftEnts.push(lift)
+    langTexts.push({ e: text(V(lp.x, 4.6, lp.z), '', 1.6, '#FFD86A', { billboard: true, outline: '#2A1A00' }), fn: () => `${t('climbSign')}\n<size=55%>${t('liftSign')}</size>` })
   }
   for (const d of PLOTS) {
     if (!d.summit) {
@@ -192,12 +200,24 @@ function setupCliff() {
 
 const bar = (hp: number) => {
   const n = Math.max(0, Math.min(10, Math.round(hp / 10)))
-  return '■'.repeat(n) + '□'.repeat(10 - n)
+  return '|'.repeat(n) + '.'.repeat(10 - n)
+}
+const lastHome = new Map<number, Home | null>()
+/** language changed: rewrite every sign, plot label and hover text */
+export function refreshTexts() {
+  for (const l of langTexts) setText(l.e, l.fn())
+  for (const e of veinEnts) pointerEventsSystem.onPointerDown({ entity: e, opts: { button: InputAction.IA_POINTER, hoverText: t('tapMine'), maxDistance: 12 } }, () => onVein && onVein(veinEnts.indexOf(e)))
+  for (const e of liftEnts) pointerEventsSystem.onPointerDown({ entity: e, opts: { button: InputAction.IA_POINTER, hoverText: t('hoverLift'), maxDistance: 8 } }, () => onLift && onLift())
+  for (const p of plotEnts) {
+    p.lv = p.owned ? p.lv : -2
+    setPlot(p.def.id, lastHome.get(p.def.id) ?? null)
+  }
 }
 /** show a plot as free (for sale) or as someone's home, crumbling with its condition */
 export function setPlot(id: number, h: Home | null, myLevel = 0) {
   const p = plotEnts[id]
   if (!p) return
+  lastHome.set(id, h)
   const d = p.def
   if (!h) {
     if (p.owned || p.lv !== -1) {
@@ -209,10 +229,10 @@ export function setPlot(id: number, h: Home | null, myLevel = 0) {
     p.lv = -1
     p.gk = -1
     Transform.getMutable(p.sign).scale = V(1, 1, 1)
-    setText(p.title, d.price > 0 ? `FOR SALE · ${fmt(d.price)} gold` : 'FREE LEDGE')
-    setText(p.sub, d.summit ? 'the summit · the best view in Decentraland' : 'walk on · make it your home')
+    setText(p.title, d.price > 0 ? t('forSale', { p: fmt(d.price) }) : t('freeLedge'))
+    setText(p.sub, t('walkOn'))
     TextShape.getMutable(p.title).textColor = Color4.fromHexString(d.price > 0 ? '#9FE8FF' : '#7CFF9A')
-    pointerEventsSystem.onPointerDown({ entity: p.hit, opts: { button: InputAction.IA_POINTER, hoverText: d.price > 0 ? `Claim this ledge — ${fmt(d.price)} gold` : 'Claim this ledge — FREE', maxDistance: 14 } }, () => onPlot && onPlot(d.id))
+    pointerEventsSystem.onPointerDown({ entity: p.hit, opts: { button: InputAction.IA_POINTER, hoverText: d.price > 0 ? t('forSale', { p: fmt(d.price) }) : t('freeLedge'), maxDistance: 14 } }, () => onPlot && onPlot(d.id))
     return
   }
   void myLevel
@@ -238,14 +258,14 @@ export function setPlot(id: number, h: Home | null, myLevel = 0) {
   const top = CLIFF.houses[h.level].h * HOUSE_K
   Transform.getMutable(p.title).position = V(d.x, d.y + top + 1.6, d.z)
   Transform.getMutable(p.sub).position = V(d.x, d.y + top + 0.9, d.z)
-  setText(p.title, `${h.mine ? '★ ' : ''}${h.owner}'s ${CLIFF.houses[h.level].name}`)
-  setText(p.sub, `${bar(h.hp)} ${h.hp}%${h.guard > 0 ? `   🛡 ${h.guard}` : ''}`)
+  setText(p.title, `${h.mine ? '* ' : ''}${t('homeOf', { owner: h.owner, house: houseName(h.level) })}${h.mine ? ' *' : ''}`)
+  setText(p.sub, `${bar(h.hp)} ${h.hp}%${h.guard > 0 ? `   ${t('defend')} ${h.guard}` : ''}`)
   TextShape.getMutable(p.title).textColor = Color4.fromHexString(h.mine ? '#FFE27A' : '#FFFFFF')
   TextShape.getMutable(p.sub).textColor = Color4.fromHexString(h.hp >= 60 ? '#7CFF9A' : h.hp >= 30 ? '#FFC24A' : '#FF5A4A')
   p.owned = true
   p.hp = h.hp
   pointerEventsSystem.onPointerDown(
-    { entity: p.hit, opts: { button: InputAction.IA_POINTER, hoverText: h.mine ? 'My home' : `${h.owner}'s ${CLIFF.houses[h.level].name}`, maxDistance: 14 } },
+    { entity: p.hit, opts: { button: InputAction.IA_POINTER, hoverText: h.mine ? t('myHome') : t('homeOf', { owner: h.owner, house: houseName(h.level) }), maxDistance: 14 } },
     () => onPlot && onPlot(d.id)
   )
 }

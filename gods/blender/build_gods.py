@@ -85,6 +85,47 @@ def tex_rock(n=1024):
     return C.save_img('rock.jpg', col), C.save_normal('rock_n.jpg', h, 9.0)
 
 
+def tex_sandstone(n=1024):
+    """Zhangjiajie quartz sandstone: pale grey-cream with dark vertical rain streaks and horizontal bedding"""
+    t = fbm2d(n, 6, 141)
+    yy = np.linspace(0, 1, n)[:, None] * np.ones((1, n))
+    xx = np.ones((n, 1)) * np.linspace(0, 1, n)[None, :]
+    bed = 0.5 + 0.5 * np.sin((yy * 18 + t * 2.5) * math.pi)
+    streak_n = fbm2d(n, 3, 147)
+    streak = np.clip((np.sin(xx * 90 + streak_n * 14) - 0.55) * 2.2, 0, 1) * np.clip(fbm2d(n, 4, 149) * 1.6 - 0.4, 0, 1)
+    base = np.array([0.62, 0.58, 0.52]) * (0.72 + 0.5 * t[..., None]) * (0.86 + 0.18 * bed[..., None])
+    col = base * (1 - 0.55 * streak[..., None]) + np.array([0.10, 0.09, 0.07]) * streak[..., None] * 0.4
+    moss = np.clip((fbm2d(n, 4, 151) - 0.62) * 5, 0, 1)[..., None] * 0.6
+    col = col * (1 - moss) + np.array([0.20, 0.33, 0.12]) * moss
+    h = t * 0.5 + bed * 0.25 - streak * 0.35
+    return C.save_img('sandstone.jpg', col), C.save_normal('sandstone_n.jpg', h, 6.0)
+
+
+def tex_grass(n=1024):
+    t = fbm2d(n, 6, 161)
+    g = fbm2d(n, 3, 163)
+    col = np.array([0.16, 0.30, 0.10]) * (0.7 + 0.6 * t[..., None])
+    col = col * (1 - 0.25 * g[..., None]) + np.array([0.30, 0.42, 0.14]) * (g[..., None] * 0.25)
+    blades = (rng.random((n, n)) > 0.7) * 0.06
+    col = col + blades[..., None] * np.array([0.3, 0.5, 0.15])
+    return C.save_img('grass.jpg', col), C.save_normal('grass_n.jpg', t * 0.6 + g * 0.2, 3.0)
+
+
+def tex_moss(n=512):
+    t = fbm2d(n, 5, 171)
+    col = np.array([0.12, 0.26, 0.08]) * (0.6 + 0.8 * t[..., None])
+    return C.save_img('moss.jpg', col)
+
+
+def tex_fog(n=512):
+    t = fbm2d(n, 5, 181)
+    yy, xx = np.mgrid[0:n, 0:n] / (n - 1)
+    edge = np.minimum(np.minimum(xx, 1 - xx), np.minimum(yy, 1 - yy))
+    a = np.clip((t - 0.32) * 1.6, 0, 1) * np.clip(edge * 6, 0, 1) * 0.55
+    rgba = np.dstack([np.full((n, n), 0.93), np.full((n, n), 0.95), np.full((n, n), 0.97), a])
+    return save('fog.png', rgba)
+
+
 def tex_ground(n=1024):
     t = fbm2d(n, 6, 31)
     g = rng.random((n, n))
@@ -419,10 +460,13 @@ def fix_normals(objs, mode):
 def build_terrain():
     print('terrain')
     M = scene()
-    rock = tex_rock()
-    grd = tex_ground()
+    tex_rock()
+    rock = tex_sandstone()
+    grd = tex_grass()
+    tex_moss()
+    tex_fog()
     M.add('rock', '#ffffff', rough=0.92, tex=rock, tile=9.0)
-    M.add('ground', '#ffffff', rough=0.95, tex=grd, tile=7.0)
+    M.add('ground', '#ffffff', rough=0.95, tex=grd, tile=6.0)
     B = Builder(M)
     S = 1.0
     H = {}
@@ -450,7 +494,7 @@ def build_terrain():
     print('crags')
     M = scene()
     M.add('rock', '#ffffff', rough=0.92, tex=rock, tile=6.0)
-    M.add('rockd', '#6a5a58', rough=0.95, tex=rock, tile=4.0)
+    M.add('rockd', '#b8b0a0', rough=0.95, tex=rock, tile=4.0)
     BS = {}
 
     def BP(cx, cz):
@@ -1471,56 +1515,147 @@ def _rock_block(B, st, u0, u1, v0, v1, ytop, thick, m, seed, apex=1.6):
 
 
 def build_cliff():
-    print('cliff')
+    """the climbable stone pillars: sandstone columns with moss, a grassy summit each"""
+    print('pillars')
     M = scene()
-    rock = (tpath('rock.jpg'), tpath('rock_n.jpg'))
-    M.add('rock', '#ffffff', rough=0.93, tex=rock, tile=7.0)
-    M.add('summit', '#cdbf9a', rough=0.9, tex=tpath('podium.jpg'), tile=3.0)
-    B = Builder(M)
-    NU, H = 176, L.CLIFF_H
-    ys = [-1.0] + [round(y, 3) for y in np.linspace(0, H, 52)]
-    rows = []
-    for y in ys:
-        a, b = L.cliff_half(max(0, y))
-        P = L.rr_len(a, b, 0.0)
-        row = []
-        for i in range(NU):
-            sp = P * i / NU
-            # carve the face INTO the rock only (the climbing corridor in front stays clear); none at the summit rim
-            k = 1.0 if y < H - 0.6 else 0.0
-            carve = k * (0.75 * L.fbm(sp * 0.11, y * 0.07, 501) + 0.55 * L.fbm(sp * 0.45, y * 0.22, 503) + 0.25 * max(0, math.sin(sp * 0.9 + L.fbm(sp * 0.05, y * 0.3, 505) * 6)))
-            x, z, nx, nz, *_ = L.rr_point(sp, a, b, 0.0)
-            row.append((x - nx * carve, y, z - nz * carve))
-        rows.append(row)
-    vs = [p for row in rows for p in row]
-    fs = []
-    for r in range(len(rows) - 1):
-        for i in range(NU):
-            a0, a1 = r * NU + i, r * NU + (i + 1) % NU
-            fs.append([a0, a1, a1 + NU, a0 + NU])
-    B.faces(B.a('rock'), vs, fs)
-    top = rows[-1]
-    cvs = [(L.CLIFF_C[0], H, L.CLIFF_C[1])] + top
-    B.faces(B.a('summit'), cvs, [[0, 1 + (i + 1) % NU, 1 + i] for i in range(NU)])
-    fix_normals(B.emit('cliff'), 'out')
+    M.add('rock', '#ffffff', rough=0.93, tex=(tpath('sandstone.jpg'), tpath('sandstone_n.jpg')), tile=8.0)
+    M.add('moss', '#ffffff', rough=0.95, tex=tpath('moss.jpg'), tile=3.0)
+    M.add('summit', '#ffffff', rough=0.95, tex=(tpath('grass.jpg'), tpath('grass_n.jpg')), tile=3.0)
+    for pi, P in enumerate(L.PILLARS):
+        B = Builder(M)
+        NU, H = 64, P['h']
+        ys = [-1.0] + [round(y, 3) for y in np.linspace(0, H, int(H / 2.6) + 1)]
+        rows = []
+        for y in ys:
+            a, b = L.pil_half(P, max(0, y))
+            Pl = L.rr_len(a, b, 0.0, P['rc'])
+            row = []
+            for i in range(NU):
+                sp = Pl * i / NU
+                k = 1.0 if y < H - 0.6 else 0.0
+                carve = k * (0.65 * L.fbm(sp * 0.15 + pi * 7, y * 0.06, 501) + 0.5 * L.fbm(sp * 0.5, y * 0.2, 503) + 0.3 * max(0, math.sin(sp * 1.3 + L.fbm(sp * 0.05, y * 0.3, 505) * 6)))
+                x, z, nx, nz, *_ = L.rr_point(sp, a, b, 0.0, P)
+                row.append((x - nx * carve, y, z - nz * carve, sp))
+            rows.append(row)
+        rockf, mossf = [], []
+        vs = [(p[0], p[1], p[2]) for row in rows for p in row]
+        for r in range(len(rows) - 1):
+            for i in range(NU):
+                a0, a1 = r * NU + i, r * NU + (i + 1) % NU
+                y = rows[r][i][1]
+                sp = rows[r][i][3]
+                mossy = L.fbm(sp * 0.2 + pi * 3, y * 0.08, 511) > 0.6 or (y > H - 6 and L.fbm(sp * 0.3, y * 0.3, 513) > 0.38)
+                (mossf if mossy else rockf).append([a0, a1, a1 + NU, a0 + NU])
+        B.faces(B.a('rock'), vs, rockf)
+        B.faces(B.a('moss'), vs, mossf)
+        top = rows[-1]
+        cvs = [(P['c'][0], H, P['c'][1])] + [(p[0], p[1], p[2]) for p in top]
+        B.faces(B.a('summit'), cvs, [[0, 1 + (i + 1) % NU, 1 + i] for i in range(NU)])
+        fix_normals(B.emit(f'pillar{pi}'), 'out')
     finish('cliff')
 
 
+def _tree(B, x, y, z, s, seed, kind):
+    """a low-poly pine (stacked cones) or a round shrub"""
+    r2 = np.random.default_rng(seed)
+    if kind == 0:
+        B.cyl(x, y - 0.2, z, 0.18 * s, 1.2 * s, 'bark', seg=5, smooth=False)
+        for k in range(3):
+            r = (1.5 - k * 0.38) * s
+            B.cyl(x, y + (0.8 + k * 0.95) * s, z, r, 1.5 * s, 'leaf' if k % 2 == 0 else 'leaf2', seg=7, r_top=0.0, smooth=False)
+    else:
+        for k in range(3):
+            ox, oz = (r2.random() - 0.5) * 1.2 * s, (r2.random() - 0.5) * 1.2 * s
+            B.sphere(x + ox, y + 0.6 * s, z + oz, (0.7 + 0.4 * r2.random()) * s, 'leaf2' if k else 'leaf', lon=7, lat=5, smooth=False)
+
+
+def build_trees():
+    """pines on the column tops and the valley floor, shrubs at the foot of the pillars — kept inside one parcel each"""
+    print('trees')
+    M = scene()
+    M.add('bark', '#5A3E2A', rough=0.9)
+    M.add('leaf', '#2F6B2A', rough=0.85)
+    M.add('leaf2', '#3F8A35', rough=0.85)
+    BS = {}
+
+    def BP(cx, cz):
+        if (cx, cz) not in BS:
+            BS[(cx, cz)] = Builder(M)
+        return BS[(cx, cz)]
+    r3 = np.random.default_rng(77)
+    placed = []
+    n = tries = 0
+    while n < 260 and tries < 30000:
+        tries += 1
+        x, z = r3.uniform(L.X0, L.X1), r3.uniform(L.Z0, L.Z1)
+        if not L.owned(x, z):
+            continue
+        cx, cz = math.floor(x / 16), math.floor(z / 16)
+        if min(x - cx * 16, cx * 16 + 16 - x, z - cz * 16, cz * 16 + 16 - z) < 3.2:
+            continue
+        y = L.height(x, z)
+        e = 0.8
+        slope = max(abs(L.height(x + e, z) - y), abs(L.height(x - e, z) - y), abs(L.height(x, z + e) - y), abs(L.height(x, z - e) - y))
+        if slope > 0.5:
+            continue
+        high = y - L.ground(x, z) > 8
+        if not high:
+            # the valley floor: keep paths, pillars, plots, veins, spawn and shop clear
+            if L.pillars_sd(x, z, 0) < 4.5 or math.hypot(x - L.SPAWN[0], z - L.SPAWN[1]) < 10 or math.hypot(x - L.SHOP[0], z - L.SHOP[1]) < 6:
+                continue
+            if any(math.hypot(x - v['x'], z - v['z']) < 5 for v in L.VEINS) or r3.random() < 0.55:
+                continue
+            if any(math.hypot(x - p['x'], z - p['z']) < 6 and p['y'] < 14 for p in L.PLOTS):
+                continue
+        if any(math.hypot(x - a, z - b) < 2.4 for a, b in placed):
+            continue
+        s_ = r3.uniform(0.9, 1.7) * (1.15 if high else 1.0)
+        if y + 5.5 * s_ > L.MAX_H - 1:
+            continue
+        _tree(BP(cx, cz), x, y, z, s_, tries, 0 if (high or r3.random() < 0.6) else 1)
+        placed.append((x, z))
+        n += 1
+    for (cx, cz), b in BS.items():
+        b.emit(f'trees_{cx}_{cz}')
+    finish('trees')
+
+
+def build_fog():
+    """soft mist sheets drifting between the pillars (one quad per parcel per layer)"""
+    print('fog')
+    M = scene()
+    M.add('fog', '#ffffff', tex=tpath('fog.png'), emit_tex=True, strength=0.6, tile=None)
+    for li, y in enumerate((21.0, 37.0)):
+        for (cx, cz) in sorted(L.CELLS):
+            B = Builder(M)
+            x0, z0 = cx * 16 + 0.05, cz * 16 + 0.05
+            x1, z1 = x0 + 15.9, z0 + 15.9
+            yy = y + (L._hash1(cx * 31 + cz, 700 + li) - 0.5) * 3
+            B.quad((x0, yy, z0), (x1, yy, z0), (x1, yy, z1), (x0, yy, z1), 'fog')
+            B.quad((x0, yy, z1), (x1, yy, z1), (x1, yy, z0), (x0, yy, z0), 'fog')
+            B.emit(f'fog{li}_{cx}_{cz}')
+    finish('fog')
+
+
 def build_holds():
-    """one model per route: every jump hold, rest ledge and plot bridge (collider = the visible mesh)"""
+    """every jump hold, rest ledge and plot bridge, one object per route, in one model (collider = the visible mesh)"""
+    print('holds')
+    M = scene()
+    M.add('rock', '#ffffff', rough=0.93, tex=(tpath('sandstone.jpg'), tpath('sandstone_n.jpg')), tile=2.5)
+    M.add('ledge', '#ffffff', rough=0.9, tex=(tpath('grass.jpg'), tpath('grass_n.jpg')), tile=2.0)
+    M.add('gold', '#F2C14E', metal=0.9, rough=0.25, emit='#FFB020', strength=0.9)
+    M.add('lamp', '#FFE6A0', emit='#FFC24A', strength=5.0)
     for r, steps in enumerate(L.ROUTES):
-        print('holds', r)
-        M = scene()
-        M.add('rock', '#ffffff', rough=0.93, tex=(tpath('rock.jpg'), tpath('rock_n.jpg')), tile=2.5)
-        M.add('ledge', '#b9a888', rough=0.9, tex=tpath('podium.jpg'), tile=2.0)
-        M.add('gold', '#F2C14E', metal=0.9, rough=0.25, emit='#FFB020', strength=0.9)
-        M.add('lamp', '#FFE6A0', emit='#FFC24A', strength=5.0)
-        B = Builder(M)
+        BS = {}
         for st in steps:
             y = st['y']
             seed = r * 1000 + st['i']
+            key = (math.floor(st['x'] / 16), math.floor(st['z'] / 16))
+            if key not in BS:
+                BS[key] = Builder(M)
+            B = BS[key]
             if 'plot' in st:
-                # the bridge to a house plot: a broad paved ledge out to the plot slab
+                # the bridge to a house plot: a broad grassy ledge out to the plot slab, two lanterns
                 _rock_block(B, st, -1.3, 1.3, -1.4, L.PLOT_IN + 0.35, y, 0.55, 'ledge', seed, apex=1.2)
                 for u in (-1.25, 1.25):
                     B.box(*_frame(st, u, L.PLOT_IN - 0.1, y + 0.45), 0.12, 0.9, 0.12, 'gold')
@@ -1536,16 +1671,17 @@ def build_holds():
                 a_ = _frame(st, -w / 2 + 0.1, L.HOLD_OFF + L.HOLD_OUT / 2 + 0.01, y - 0.06)
                 b_ = _frame(st, w / 2 - 0.1, L.HOLD_OFF + L.HOLD_OUT / 2 + 0.01, y - 0.06)
                 B.quad(a_, b_, (b_[0], y + 0.005, b_[2]), (a_[0], y + 0.005, a_[2]), 'gold')
-        B.emit(f'holds{r}')
-        finish(f'holds_{r}')
+        for (cx, cz), b in BS.items():
+            b.emit(f'holds{r}_{cx}_{cz}')
+    finish('holds')
 
 
 def build_plot():
     """a floating rock ledge for one house (local: +z out from the cliff, x along the face, top at y = 0)"""
     print('plot')
     M = scene()
-    M.add('rock', '#ffffff', rough=0.93, tex=(tpath('rock.jpg'), tpath('rock_n.jpg')), tile=3.0)
-    M.add('top', '#c9b48e', rough=0.9, tex=tpath('podium.jpg'), tile=2.5)
+    M.add('rock', '#ffffff', rough=0.93, tex=(tpath('sandstone.jpg'), tpath('sandstone_n.jpg')), tile=3.0)
+    M.add('top', '#ffffff', rough=0.9, tex=(tpath('grass.jpg'), tpath('grass_n.jpg')), tile=2.5)
     M.add('gold', '#F2C14E', metal=0.9, rough=0.25, emit='#FFB020', strength=0.6)
     B = Builder(M)
     hx, hz = L.PLOT_ALONG / 2, (L.PLOT_OUT - L.PLOT_IN) / 2
@@ -1824,7 +1960,96 @@ def build_rubble():
     finish('rubble')
 
 
-PARTS = {'guards': build_guards, 'rubble': build_rubble, 'cliff': build_cliff, 'holds': build_holds, 'plot': build_plot, 'sign': build_sale_sign, 'lift': build_lift, 'houses': build_houses, 'ramp': build_ramp, 'altar': build_altar, 'arrow': build_arrow, 'howto': render_howto, 'tools': build_tools, 'icons': render_icons, 'keys': make_key_icon, 'chest': build_chest, 'terrain': build_terrain, 'veins': build_veins, 'tower': build_tower, 'god': build_god, 'bags': build_bags, 'fx': build_fx}
+
+
+def render_home_icons():
+    """256 px icons of the eight homes + three defences (front view), and flat UI symbols"""
+    from mathutils import Vector
+    out = os.path.join(GODS, 'images')
+    jobs = [(f'house_{i}', f'icon_house_{i}', (-1.0, 0.75, -1.5)) for i in range(8)] + [(f'guard_{i}', f'icon_guard_{i}', (-0.9, 1.1, -1.4)) for i in (1, 2, 3)]
+    for model, icon, eye in jobs:
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        sc = bpy.context.scene
+        bpy.ops.import_scene.gltf(filepath=os.path.join(C.MODELS, model + '.glb'))
+        for o in bpy.data.objects:
+            if 'collider' in o.name:
+                o.hide_render = True
+        w = bpy.data.worlds.new('w')
+        sc.world = w
+        w.use_nodes = True
+        w.node_tree.nodes['Background'].inputs['Strength'].default_value = 1.3
+        sun = bpy.data.objects.new('sun', bpy.data.lights.new('sun', 'SUN'))
+        sun.data.energy = 4
+        sc.collection.objects.link(sun)
+        sun.rotation_euler = (0.8, 0.2, -2.4)
+        cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam'))
+        cam.data.type = 'ORTHO'
+        sc.collection.objects.link(cam)
+        sc.camera = cam
+        pts = [o.matrix_world @ v.co for o in bpy.data.objects if o.type == 'MESH' and 'collider' not in o.name for v in o.data.vertices]
+        lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
+        hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+        ctr = (lo + hi) / 2
+        d = Vector(C.to_b(eye)).normalized()
+        cam.location = ctr + d * 30
+        cam.rotation_euler = (-d).to_track_quat('-Z', 'Y').to_euler()
+        cam.data.ortho_scale = (hi - lo).length * 0.92
+        sc.render.engine = 'CYCLES'
+        sc.cycles.samples = 16
+        sc.render.film_transparent = True
+        sc.render.resolution_x = sc.render.resolution_y = 256
+        sc.render.filepath = os.path.join(out, f'{icon}.png')
+        bpy.ops.render.render(write_still=True)
+    # flat symbols (drawn, so they never depend on a font having the glyph)
+    def canvas():
+        im = Image.new('RGBA', (256, 256), (0, 0, 0, 0))
+        return im, ImageDraw.Draw(im)
+    gold, dark, white = (255, 210, 80, 255), (40, 24, 0, 255), (255, 255, 255, 255)
+    im, d = canvas()  # crossed swords
+    for sgn in (1, -1):
+        cx = 128
+        pts = [(cx - sgn * 90, 200), (cx - sgn * 78, 212), (cx + sgn * 92, 46), (cx + sgn * 100, 30), (cx + sgn * 84, 36)]
+        d.line([(cx - sgn * 84, 206), (cx + sgn * 92, 40)], fill=(225, 230, 240, 255), width=22)
+        d.line([(cx - sgn * 100, 170), (cx - sgn * 56, 214)], fill=gold, width=18)
+        d.ellipse([cx - sgn * 96 - 14, 210 - 14, cx - sgn * 96 + 14, 210 + 14], fill=gold)
+    im.save(os.path.join(out, 'icon_raid.png'))
+    im, d = canvas()  # shield
+    d.polygon([(128, 18), (226, 52), (214, 150), (128, 238), (42, 150), (30, 52)], fill=(70, 130, 210, 255), outline=gold)
+    d.polygon([(128, 40), (204, 66), (194, 146), (128, 214), (62, 146), (52, 66)], outline=gold)
+    d.line([(128, 40), (128, 214)], fill=gold, width=10)
+    d.line([(52, 100), (204, 100)], fill=gold, width=10)
+    im.save(os.path.join(out, 'icon_shield.png'))
+    im, d = canvas()  # up arrow (upgrade)
+    d.polygon([(128, 20), (230, 130), (170, 130), (170, 236), (86, 236), (86, 130), (26, 130)], fill=(80, 220, 120, 255), outline=(20, 90, 40, 255))
+    im.save(os.path.join(out, 'icon_up.png'))
+    im, d = canvas()  # repair hammer
+    d.line([(70, 220), (170, 90)], fill=(150, 100, 60, 255), width=26)
+    d.polygon([(120, 40), (230, 120), (200, 160), (90, 80)], fill=(180, 190, 200, 255), outline=(80, 80, 90, 255))
+    im.save(os.path.join(out, 'icon_repair.png'))
+    im, d = canvas()  # boot
+    d.polygon([(70, 30), (140, 30), (140, 150), (220, 180), (226, 226), (60, 226)], fill=(150, 90, 50, 255), outline=(60, 30, 10, 255))
+    d.rectangle([60, 206, 226, 226], fill=(60, 30, 10, 255))
+    im.save(os.path.join(out, 'icon_boot.png'))
+    im, d = canvas()  # heart (condition)
+    d.ellipse([28, 40, 132, 144], fill=(240, 70, 80, 255))
+    d.ellipse([124, 40, 228, 144], fill=(240, 70, 80, 255))
+    d.polygon([(34, 112), (222, 112), (128, 230)], fill=(240, 70, 80, 255))
+    im.save(os.path.join(out, 'icon_heart.png'))
+    im, d = canvas()  # lift (rope + arrow up)
+    d.line([(128, 10), (128, 246)], fill=(184, 146, 90, 255), width=12)
+    d.polygon([(128, 30), (200, 110), (56, 110)], fill=gold)
+    d.rectangle([80, 150, 176, 200], fill=(140, 90, 50, 255))
+    im.save(os.path.join(out, 'icon_lift.png'))
+    im, d = canvas()  # globe (language)
+    d.ellipse([24, 24, 232, 232], outline=white, width=14)
+    d.ellipse([84, 24, 172, 232], outline=white, width=10)
+    d.line([(24, 128), (232, 128)], fill=white, width=10)
+    d.line([(44, 76), (212, 76)], fill=white, width=8)
+    d.line([(44, 180), (212, 180)], fill=white, width=8)
+    im.save(os.path.join(out, 'icon_lang.png'))
+
+
+PARTS = {'homeicons': render_home_icons, 'trees': build_trees, 'fog': build_fog, 'guards': build_guards, 'rubble': build_rubble, 'cliff': build_cliff, 'holds': build_holds, 'plot': build_plot, 'sign': build_sale_sign, 'lift': build_lift, 'houses': build_houses, 'ramp': build_ramp, 'altar': build_altar, 'arrow': build_arrow, 'howto': render_howto, 'tools': build_tools, 'icons': render_icons, 'keys': make_key_icon, 'chest': build_chest, 'terrain': build_terrain, 'veins': build_veins, 'tower': build_tower, 'god': build_god, 'bags': build_bags, 'fx': build_fx}
 
 if __name__ == '__main__':
     want = sys.argv[1:] or list(PARTS)
