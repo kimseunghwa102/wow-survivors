@@ -9,16 +9,20 @@ import type { Sql } from './db'
 
 /** Must match gods/src/defs.ts BABEL */
 export const BABEL = {
-  /** ₿ for stage 1 in era 1: ~1 h for one Lv 100 hunter with a Flame Sword (combo + nuggets + trips included) */
-  tierBase: 20_000,
+  /** ₿ for stage 1 in era 1: ~1 h for one builder with a Pickaxe carrying sacks up the tower */
+  tierBase: 4_000,
   tierGrowth: 1.15,
   eraGrowth: 1.5,
   tiers: 11,
   floorsPerTier: 10,
   /** ₿ per second while mining (before combo / nuggets / rank), by the best Armory weapon owned */
   mineRate: [1, 1.4, 1.9, 2.6, 3.4, 4.5, 6, 8, 11],
-  /** the most the gold-rush combo (×3) and golden nuggets (×10 on 4 % of hits) can multiply that by, with slack */
-  multCap: 4.6,
+  /** golden nuggets (×10 on 4 % of hits) + slack */
+  multCap: 1.8,
+  /** MANY HANDS: every other builder who delivered in the last 45 s adds +25 % to your stones (up to ×2) */
+  handsWindowSec: 45,
+  handsStep: 0.25,
+  handsMax: 4,
   goldPerBtc: 1,
   /** a finished stage pays its builders this share of what they put into it, in gold */
   tierBonus: 0.1,
@@ -63,6 +67,8 @@ export const RANKS = [
   { at: 500_000, name: 'Builder of Babel', bonus: 0.2 },
   { at: 1_500_000, name: 'Architect of Heaven', bonus: 0.25 }
 ]
+/** your sack grows with your mason rank (lifetime BTC delivered) */
+export const SACK = [40, 60, 90, 130, 180, 250, 340, 450]
 export const rankOf = (total: number) => {
   let r = 0
   for (let i = 0; i < RANKS.length; i++) if (total >= RANKS[i].at) r = i
@@ -221,8 +227,9 @@ export function kitOf(p: { armory?: number; best_level?: number; babel_tool?: nu
   const level = clampLv(n(p?.best_level))
   const rank = rankOf(lifetime)
   const tool = toolOf(p?.babel_tool)
-  /** rate = weapon × mining machine (rank bonus, combo and nuggets come on top) */
-  return { armory, tool, rate: mineRate(armory) * TOOLS[tool].mult, level, bag: bagTier(level), cap: bagCap(level), rank, rankBonus: RANKS[rank].bonus }
+  // independent from WOW Nightswarm (only gold is shared): 1 BTC/s by hand × your machine; the sack grows with your rank
+  void armory
+  return { armory: 0, tool, rate: TOOLS[tool].mult, level, bag: rank, cap: SACK[rank], rank, rankBonus: RANKS[rank].bonus }
 }
 
 /** buy a mining machine from the Miner's Shop (any machine above the one you own) */
@@ -289,7 +296,7 @@ async function judgment(db: Sql, era: number, now: number) {
 
 /** offer the bag to the tower: builds it and pays the same amount of gold into the Nightswarm bank */
 export async function babelDeposit(db: Sql, address: string, name: string, claimed: number, now = Date.now()) {
-  const none = { accepted: 0, gold: 0, tierUp: false, floorUp: false, bonus: 0, smite: false }
+  const none = { accepted: 0, built: 0, hands: 0, handsMult: 1, gold: 0, tierUp: false, floorUp: false, bonus: 0, smite: false }
   const p = (await db.query('SELECT armory, best_level, is_guest, babel_tool FROM players WHERE address = $1', [address])).rows[0]
   if (!p) return none
   const m = await miner(db, address, name)
@@ -303,8 +310,12 @@ export async function babelDeposit(db: Sql, address: string, name: string, claim
   const judging = tw.judgmentUntil > now
   const before = towerOf(tw.total, tw.era)
   let built = 0
+  // MANY HANDS: builders delivering together raise the tower faster
+  const others = n((await db.query('SELECT COUNT(DISTINCT address) AS c FROM babel_log WHERE at > $1 AND address <> $2', [new Date(now - BABEL.handsWindowSec * 1000), address])).rows[0]?.c)
+  const hands = Math.min(BABEL.handsMax, others)
+  const handsMult = 1 + hands * BABEL.handsStep
   if (!judging) {
-    built = Math.min(accepted, Math.max(0, before.goal - before.total))
+    built = Math.min(Math.floor(accepted * handsMult), Math.max(0, before.goal - before.total))
     if (built > 0) {
       await db.query('UPDATE babel_tower SET total = total + $1 WHERE id = 1 AND era = $2', [built, tw.era])
       const nm = (name || m.name || 'Hunter').slice(0, 32)
@@ -327,7 +338,7 @@ export async function babelDeposit(db: Sql, address: string, name: string, claim
   }
   const isJudgment = after.done && !before.done
   if (isJudgment) await judgment(db, tw.era, now)
-  return { accepted, gold, tierUp, floorUp: after.floor > before.floor, bonus, smite: isJudgment || judging }
+  return { accepted, built, hands, handsMult, gold, tierUp, floorUp: after.floor > before.floor, bonus, smite: isJudgment || judging }
 }
 
 /** the god took them: the bag is lost */

@@ -18,7 +18,7 @@ export const ARMORY: ArmoryDef[] = [
 ]
 
 export const BABEL = {
-  tierBase: 20_000,
+  tierBase: 4000,
   tierGrowth: 1.15,
   eraGrowth: 1.5,
   tiers: 11,
@@ -31,7 +31,7 @@ export const BABEL = {
 }
 /** THE MINER'S SHOP: machines bought with Nightswarm gold, kept forever (must match server/src/babel.ts TOOLS) */
 export const TOOLS: { name: string; cost: number; mult: number; model?: string; icon?: string; desc: string }[] = [
-  { name: 'Bare Hands', cost: 0, mult: 1, desc: 'your Armory weapon' },
+  { name: 'Bare Hands', cost: 0, mult: 1, desc: 'your bare hands' },
   { name: 'Pickaxe', cost: 100_000, mult: 1.5, model: 'models/tool_pickaxe.glb', icon: 'images/icon_pickaxe.png', desc: 'a real miner\'s pick — ×1.5 mining' },
   { name: 'Electric Drill', cost: 500_000, mult: 2.5, model: 'models/tool_drill.glb', icon: 'images/icon_drill.png', desc: 'bores through gold rock — ×2.5 mining' },
   { name: 'Dynamite', cost: 1_000_000, mult: 4, model: 'models/tool_dynamite.glb', icon: 'images/icon_dynamite.png', desc: 'blast the veins open — ×4 mining' },

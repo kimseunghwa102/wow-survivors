@@ -1,6 +1,6 @@
-// WOW — LAND OF THE GODS: mining, your bag, offerings to the Tower of Babel, and the god who eats idlers.
-// Progress lives on the WOW Nightswarm save server: your weapon (Armory) and level come from there, and every
-// bitcoin you offer is paid into your Nightswarm gold bank.
+// WOW — LAND OF THE GODS: tap a gold rock to mine, climb the Tower of Babel, build it higher together.
+// Independent from WOW Nightswarm except for GOLD (shared bank): every BTC you deliver is paid out as gold,
+// and gold buys mining machines at the Miner's Shop.
 import {
   engine, Entity, Transform, GltfContainer, Tween, EasingFunction, TextShape, inputSystem, InputAction, PointerEventType,
   AvatarAttach, AvatarAnchorPointType, InputModifier, MeshCollider, ColliderLayer, executeTask
@@ -12,7 +12,7 @@ import { movePlayerTo } from '~system/RestrictedActions'
 import { ARMORY, TOOLS, BABEL, BAGS, TOWERS, Tower, towerOf, bagCap, bagTier, mineRate, fmt, RANKS, comboMult, COMBO, NUGGET } from './defs'
 import { enter, deposit, buyTool, eaten, publicState, myState, treasure, pingServer, Kit, Me, BabelState } from './api'
 import { LAYOUT } from './layout'
-import { V, ent, text, setText, veins, setShopHandler, setTower, godLook, hand, fist, NECK, Pool, fly, pulse, HIDE, goCastle, towerTopY, chests, showChests, takeChest, worldStep } from './world'
+import { V, ent, text, setText, veins, setShopHandler, setVeinHandler, setTower, godLook, Pool, fly, pulse, HIDE, towerTopY, topY, topR, arrow, chests, showChests, takeChest, worldStep } from './world'
 import { play, musicLevel } from './sfx'
 
 // ───────────────────────── state ─────────────────────────
@@ -45,6 +45,10 @@ export const G = {
   inSanctuary: true,
   onRing: false,
   hauling: false,
+  onTop: false,
+  tapVein: -1,
+  hands: 0,
+  firstTrip: true,
   phase: 'play' as Phase,
   phaseT: 0,
   offering: false,
@@ -285,13 +289,12 @@ async function offer() {
   if (!G.online) return banner('The save server is waking up — try again in a moment', 3)
   if (G.guest) return banner('Log in with a wallet to build the tower (guests cannot offer)', 3)
   G.offering = true
-  G.idle = 0
   const p = me()
   play('g_offer')
-  for (let i = 0; i < 10; i++) coinFly(V(p.x, p.y + 0.9, p.z), V(T.x, T.podium + 2 + Math.random() * 4, T.z), 700, i * 0.08)
+  for (let i = 0; i < 10; i++) coinFly(V(p.x, p.y + 0.9, p.z), V(T.x + (Math.random() - 0.5) * 4, topY() + 0.2, T.z + (Math.random() - 0.5) * 4), 600, i * 0.08)
   const rt = Transform.getMutable(ring)
-  rt.position = V(T.x, 0.12, T.z)
-  Tween.createOrReplace(ring, { mode: Tween.Mode.Scale({ start: V(T.offerR * 1.6, 1, T.offerR * 1.6), end: V(T.offerR * 2.1, 1, T.offerR * 2.1) }), duration: 900, easingFunction: EasingFunction.EF_EASEOUTQUAD })
+  rt.position = V(T.x, topY() + 0.12, T.z)
+  Tween.createOrReplace(ring, { mode: Tween.Mode.Scale({ start: V(topR(), 1, topR()), end: V(topR() * 2.2, 1, topR() * 2.2) }), duration: 900, easingFunction: EasingFunction.EF_EASEOUTQUAD })
   later(1.0, () => (Transform.getMutable(ring).position = HIDE))
   try {
     const r = await deposit(amount, G.name)
@@ -301,17 +304,19 @@ async function offer() {
     if (r.kit) {
       if (r.kit.rank > G.kit.rank) {
         play('g_tierup')
-        later(0.1, () => banner(`⚒ MASON RANK UP: ${RANKS[r.kit.rank].name.toUpperCase()} ⚒  mining +${Math.round(r.kit.rankBonus * 100)}%`, 5))
+        later(2.0, () => banner(`⚒ ${RANKS[r.kit.rank].name.toUpperCase()} ⚒  your sack now holds ${r.kit.cap}`, 5))
       }
       G.kit = r.kit
     }
     applyState(r)
-    floatText(V(p.x, p.y + 2.2, p.z), `+${fmt(r.accepted)} BTC → TOWER   +${fmt(r.gold)} gold`, '#FFD86A', 1.6)
+    floatText(V(p.x, p.y + 2.2, p.z), `+${fmt(r.built ?? r.accepted)} STONES${(r.handsMult ?? 1) > 1 ? `  ×${r.handsMult} MANY HANDS` : ''}   +${fmt(r.gold)} gold`, '#FFD86A', 1.6)
+    if (G.firstTrip) {
+      G.firstTrip = false
+      later(1.5, () => banner('You built the tower! Jump into the glowing ring to go back down.', 5))
+    }
     if (r.bonus > 0) later(1.2, () => floatText(V(p.x, p.y + 2.8, p.z), `STAGE BONUS +${fmt(r.bonus)} gold`, '#FFF3C4', 1.8))
-    if (r.accepted < amount) banner(`The tower took ${fmt(r.accepted)} BTC — the rest crumbled to dust`, 3)
-    else if (r.judgment > 0) banner(`The tower lies in ruins — your BTC still paid +${fmt(r.gold)} gold`, 3)
-    else banner(`Offered ${fmt(r.accepted)} BTC · +${fmt(r.gold)} gold · ${fmt(r.tower.toFloor)} BTC to the next floor`, 3)
-    bus.emit('go', { n: G.name, a: r.accepted })
+    if (!G.firstTrip) banner(`+${fmt(r.gold)} gold · ${fmt(r.tower.toFloor)} to the next floor`, 3)
+    bus.emit('go', { n: G.name, a: r.built ?? r.accepted, id: G.id })
     feed(`${G.name} offered ${fmt(r.accepted)} BTC`, '#FFD86A')
     if (r.tierUp) bus.emit('gt', { n: G.name, t: r.tower.tier })
   } catch (e: any) {
@@ -350,70 +355,9 @@ function openChest(i: number) {
   })
 }
 
-// ───────────────────────── the god takes you ─────────────────────────
-const MOUTH = V(NECK.x, NECK.y + 4.0, NECK.z - 11.5)
-let heartT = 0
-let gazed = false
-
-function startDevour() {
-  G.phase = 'grab'
-  G.phaseT = 0
-  G.mining = false
-  const p = me()
-  play('g_grab')
-  musicLevel(0.15)
-  const yaw = (Math.atan2(NECK.x - p.x, NECK.z - p.z) * 180) / Math.PI
-  const ht = Transform.getMutable(hand)
-  ht.rotation = Quaternion.fromEulerDegrees(0, yaw + 180, 0)
-  ht.scale = V(1, 1, 1)
-  fly(hand, V(p.x + (NECK.x - p.x) * 0.15, p.y + 30, p.z + (NECK.z - p.z) * 0.15), V(p.x, p.y + 2.6, p.z), 1000, EasingFunction.EF_EASEINQUAD)
-  bus.emit('ge', { n: G.name })
-  feed(`${G.name} was taken by the god`, '#FF7A6A')
-}
-
-function devourStep(dt: number) {
-  G.phaseT += dt
-  const t = G.phaseT
-  const p = me()
-  if (t >= 1.05 && Transform.get(fist).position.y < -10 && t < 1.3) {
-    const hp = Transform.get(hand).position
-    Transform.getMutable(fist).rotation = Transform.get(hand).rotation
-    Transform.getMutable(fist).position = hp
-    Transform.getMutable(hand).position = HIDE
-    Tween.deleteFrom(hand)
-    fly(fist, hp, MOUTH, 1400, EasingFunction.EF_EASEQUAD)
-    // up to the god's face: an invisible ledge in front of the mouth holds you there
-    Transform.getMutable(platform).position = V(MOUTH.x, MOUTH.y - 1.4, MOUTH.z - 2.0)
-    void movePlayerTo({ newRelativePosition: V(MOUTH.x, MOUTH.y - 1.0, MOUTH.z - 2.0), cameraTarget: V(NECK.x, NECK.y + 10, NECK.z) })
-  }
-  if (t >= 2.5 && G.devourFlash === 0) {
-    G.devourFlash = 2.2
-    play('g_devour')
-    G.bag = 0
-    void eaten().catch(() => 0)
-    G.me.eaten++
-  }
-  if (t >= 4.4 && G.phase === 'grab') {
-    G.phase = 'banished'
-    G.phaseT = 0
-    G.idle = 0
-    Transform.getMutable(fist).position = HIDE
-    goCastle()
-  }
-  void p
-}
-function banishedStep(dt: number) {
-  G.phaseT += dt
-  // still here (teleport declined)? back to the arrival
-  if (G.phaseT > 1.5 && Transform.get(platform).position.y > -10) {
-    Transform.getMutable(platform).position = HIDE
-    void movePlayerTo({ newRelativePosition: V(LAYOUT.spawn[0], 0.3, LAYOUT.spawn[1]), cameraTarget: V(T.x, 20, T.z) })
-    musicLevel(0.5)
-  }
-}
-
 // ───────────────────────── the loop ─────────────────────────
 let fullCd = 0
+const recentDeliveries = new Map<string, number>()
 let modState = 'none'
 let lastP: Vector3 | null = null
 let atkT = 0
@@ -459,33 +403,23 @@ function step(dt: number) {
   G.inSanctuary = flat(p, LAYOUT.spawn[0], LAYOUT.spawn[1]) < LAYOUT.sanctuaryR
   G.onRing = flat(p, T.x, T.z) <= T.offerR + 0.3 && p.y < 3.5
 
-  if (G.phase === 'grab') devourStep(dt)
-  else if (G.phase === 'banished') banishedStep(dt)
-  else {
-    // ── mining ──
-    const w = weapon()
+  {
+    // ── mining: tap a gold rock once (or hold SPACE / click) and keep mining while you stand there ──
     const nv = nearestVein(p)
-    const reach = w.range + 1.9
+    const reach = 3.8
     G.nearVein = nv.i >= 0 && nv.d <= reach
-    const holding = (inputSystem.isPressed(InputAction.IA_POINTER) || inputSystem.isPressed(InputAction.IA_JUMP)) && !G.rulesOpen && !G.shopOpen
+    if (G.tapVein >= 0 && (flat(p, veins[G.tapVein].x, veins[G.tapVein].z) > reach + 1.2 || G.bag >= G.kit.cap)) G.tapVein = -1
+    const holding = (inputSystem.isPressed(InputAction.IA_POINTER) || inputSystem.isPressed(InputAction.IA_JUMP) || G.tapVein >= 0) && !G.rulesOpen && !G.shopOpen
     G.mining = holding && G.nearVein && G.bag < G.kit.cap
     if (fullCd > 0) fullCd -= dt
-    if (holding && G.nearVein && G.bag >= G.kit.cap && fullCd <= 0) {
-      fullCd = 4
-      play('g_full')
-      banner(`${bagDef().name.toUpperCase()} IS FULL — carry it to the TOWER OF BABEL`, 3)
-    }
     atkT -= dt
     if (G.mining && atkT <= 0) {
-      const cd = Math.max(0.25, w.cd)
+      const cd = 0.35
       atkT = cd
-      G.combo = G.comboT > 0 ? G.combo + 1 : 1
-      G.comboT = Math.max(COMBO.window, cd + 0.6)
       const nugget = Math.random() < NUGGET.chance
-      const gain = (G.kit.rate || mineRate(G.kit.armory)) * (1 + G.kit.rankBonus) * comboMult(G.combo) * cd * (nugget ? NUGGET.mult : 1)
+      const gain = G.kit.rate * (1 + G.kit.rankBonus) * cd * (nugget ? NUGGET.mult : 1)
       G.bag = Math.min(G.kit.cap, G.bag + gain)
       G.lastGain = gain
-      G.idle = 0
       mine.swing = 0.22
       const v = veins[nv.i]
       const hitAt = V(v.x + (p.x - v.x) * 0.25, v.y + 1.1 + Math.random() * 0.8, v.z + (p.z - v.z) * 0.25)
@@ -494,15 +428,14 @@ function step(dt: number) {
       play('g_mine', 0.9 + Math.random() * 0.25)
       later(0.36, () => play('g_coin', 0.95 + Math.random() * 0.2))
       if (nugget) {
-        floatText(V(hitAt.x, hitAt.y + 0.8, hitAt.z), `★ GOLDEN NUGGET ★  +${gain.toFixed(0)} BTC`, '#FFF06A', 2.2)
+        floatText(V(hitAt.x, hitAt.y + 0.8, hitAt.z), `★ GOLDEN NUGGET ×10 ★`, '#FFF06A', 2.2)
         for (let i = 0; i < 6; i++) coinFly(hitAt, bagPos(), 420, i * 0.06)
         play('g_tierup', 1.4)
-      } else if (Math.random() < 0.5) floatText(V(hitAt.x, hitAt.y + 0.4, hitAt.z), `+${gain.toFixed(1)} BTC`, '#FFD86A', 1.2)
-      if (G.combo > 0 && G.combo % COMBO.step === 0 && comboMult(G.combo) < COMBO.max + 0.01 && comboMult(G.combo) > comboMult(G.combo - 1)) banner(`GOLD RUSH ×${comboMult(G.combo).toFixed(2)}`, 1.2)
+      }
       if (G.bag >= G.kit.cap) {
         play('g_full')
-        banner(`${bagDef().name.toUpperCase()} IS FULL — carry it to the TOWER OF BABEL`, 3)
-        fullCd = 4
+        banner('SACK FULL — climb the tower and build!', 3)
+        G.tapVein = -1
       }
     }
     // ── treasure from the fallen tower ──
@@ -515,34 +448,41 @@ function step(dt: number) {
         }
       }
     }
-    // ── offering ──
-    if (G.onRing && G.bag >= 1 && !G.offering) void offer()
-    // ── the god's patience ──
-    if (G.inSanctuary || G.rulesOpen || G.shopOpen || G.offering || G.judgment > 0) G.idle = Math.max(0, G.idle - dt * 4)
-    else if (!G.mining && !G.hauling) G.idle += dt
-    if (G.idle >= BABEL.warnSec && !gazed) {
-      gazed = true
-      play('g_gaze')
-      banner('THE GOD IS WATCHING YOU — MINE!', 3)
+    // ── building: walk onto the construction site at the top of the tower ──
+    const ty = topY()
+    G.onTop = flat(p, T.x, T.z) <= topR() + 0.8 && p.y >= ty - 0.7 && p.y <= ty + 4
+    if (G.onTop && G.bag >= 1 && !G.offering && G.judgment <= 0) void offer()
+    // ── the way down: the glowing ring in the middle of the site ──
+    if (G.onTop && G.bag < 1 && !G.offering && ty > 4 && flat(p, T.x, T.z) < 1.4) {
+      play('g_portal')
+      void movePlayerTo({ newRelativePosition: V(T.x - 4, 0.3, T.z - T.offerR - 2.5), cameraTarget: V(T.x, ty, T.z) })
     }
-    if (G.idle < BABEL.warnSec - 1) gazed = false
-    if (G.idle >= BABEL.warnSec) {
-      heartT -= dt
-      if (heartT <= 0) {
-        heartT = Math.max(0.45, 1.3 - hunting() * 0.8)
-        play('g_heart')
-      }
-    }
-    if (G.idle >= BABEL.idleSec) startDevour()
+    // ── the golden arrow: where to go next ──
+    const at = Transform.getMutable(arrow)
+    const bob = Math.sin(Date.now() / 300) * 0.4
+    if (G.rulesOpen || G.judgment > 0) at.position = HIDE
+    else if (G.bag >= Math.min(G.kit.cap, Math.max(1, G.kit.cap * 0.999)) || (G.bag >= 1 && !G.nearVein)) {
+      at.position = G.onTop ? HIDE : V(T.x, Math.min(ty + 5, 84) + bob, T.z)
+      at.scale = V(2.2, 2.2, 2.2)
+    } else if (!G.nearVein) {
+      const v = veins[nv.i]
+      at.position = V(v.x, v.y + 4.2 + bob, v.z)
+      at.scale = V(1.2, 1.2, 1.2)
+    } else at.position = HIDE
+    // MANY HANDS: who else delivered in the last 45 s
+    let h = 0
+    const nowMs = Date.now()
+    for (const [, t] of recentDeliveries) if (nowMs - t < 45000) h++
+    G.hands = Math.min(4, h)
   }
-  godLook(p, dt, G.phase === 'play' ? hunting() : 1)
-  drawRig(mine, G.kit.bag, G.kit.armory, G.bag, G.kit.cap, dt, G.kit.tool ?? 0)
+  godLook(p, dt, 0)
+  drawRig(mine, Math.min(10, G.kit.bag), 0, G.bag, G.kit.cap, dt, G.kit.tool ?? 0)
 
   // ── presence ──
   sendT -= dt
   if (sendT <= 0 && G.id) {
     sendT = 0.5
-    bus.emit('gb', { id: G.id, n: G.name, b: Math.floor(G.bag), c: G.kit.cap, t: G.kit.bag, w: G.kit.armory, k: G.kit.tool ?? 0, m: G.mining ? 1 : 0 })
+    bus.emit('gb', { id: G.id, n: G.name, b: Math.floor(G.bag), c: G.kit.cap, t: G.kit.bag, w: 0, k: G.kit.tool ?? 0, m: G.mining ? 1 : 0 })
   }
   const now = Date.now()
   for (const [id, r] of others) {
@@ -558,6 +498,10 @@ function step(dt: number) {
 
 // ───────────────────────── setup ─────────────────────────
 export function setupGame() {
+  setVeinHandler((i) => {
+    if (G.rulesOpen) return
+    G.tapVein = i
+  })
   setShopHandler(() => {
     G.shopOpen = true
     G.shopMsg = ''
@@ -589,8 +533,11 @@ export function setupGame() {
     r.m = !!d.m
     r.tk = Math.max(0, Math.min(TOOLS.length - 1, Number(d.k) || 0))
   })
-  bus.on('go', (d: any) => feed(`${String(d?.n ?? 'Hunter').slice(0, 20)} offered ${fmt(Number(d?.a) || 0)} BTC`, '#FFD86A'))
-  bus.on('ge', (d: any) => feed(`${String(d?.n ?? 'Hunter').slice(0, 20)} was taken by the god`, '#FF7A6A'))
+  bus.on('go', (d: any) => {
+    const id = String(d?.id ?? d?.n ?? '')
+    if (id && id !== G.id) recentDeliveries.set(id, Date.now())
+    feed(`${String(d?.n ?? 'Builder').slice(0, 20)} built ${fmt(Number(d?.a) || 0)} stones`, '#FFD86A')
+  })
   bus.on('gt', (d: any) => banner(`✦ ${TOWERS[Math.max(0, Math.min(10, Number(d?.t) || 0))].name.toUpperCase()} RISES ✦  (${String(d?.n ?? '').slice(0, 20)} laid the stone)`, 6))
 
   engine.addSystem(step)
@@ -637,7 +584,7 @@ export function setupGame() {
     }
     if (e && G.shopOpen) G.shopOpen = false
     // near a vein SPACE mines instead of jumping
-    const want = G.phase === 'grab' ? 'all' : G.nearVein && G.phase === 'play' ? 'jump' : 'none'
+    const want: string = G.nearVein ? 'jump' : 'none'
     if (want !== modState) {
       modState = want
       if (want === 'all') InputModifier.createOrReplace(engine.PlayerEntity, { mode: InputModifier.Mode.Standard({ disableAll: true }) })

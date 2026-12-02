@@ -21,10 +21,10 @@ async function main() {
   assert(t1.tier === 1 && t1.floor === 10, 'stage 1 finished → Clay Tower, 10 floors')
   assert(towerOf(eraGoal(1)).done && towerOf(eraGoal(1)).floor === 110, 'the Tower of God stands at 110 floors')
   assert(eraGoal(2) > eraGoal(1) * 1.49, 'era 2 is 1.5× bigger')
-  // ~1 h per stage for a Lv 100 hunter with a Flame Sword: combo avg ×2.2, nuggets ×1.36, 25 s round trips
-  const k = kitOf({ armory: 3, best_level: 100 }, 10_000)
-  const rate = k.rate * (1 + k.rankBonus) * 2.2 * 1.36
-  const eff = (k.cap) / (k.cap / rate + 25)
+  // ~1 h per stage for a builder with a Pickaxe (rank 2 sack): nuggets ×1.36, ~40 s climbing per trip
+  const k = kitOf({ babel_tool: 1 }, 10_000)
+  const rate = k.rate * (1 + k.rankBonus) * 1.36
+  const eff = k.cap / (k.cap / rate + 40)
   const minutes = tierSize(1, 0) / eff / 60
   assert(minutes > 45 && minutes < 80, `one reference hunter finishes stage 1 in ~${minutes.toFixed(0)} min`)
   assert(allowance(k, 1e6) === k.cap, 'budget capped by the bag')
@@ -34,11 +34,12 @@ async function main() {
   await migrate(db)
   const A = '0x' + 'a1'.repeat(20)
   await getOrCreate(db, A, 'Alice', false)
-  await db.query('UPDATE players SET armory = 8, best_level = 11111, bank = 0 WHERE address = $1', [A])
+  await db.query('UPDATE players SET babel_tool = 4, bank = 0 WHERE address = $1', [A])
   let now = Date.now()
   await babelEnter(db, A, 'Alice', now)
+  await db.query('UPDATE babel_miners SET total = 2000000 WHERE address = $1', [A])
   const early = await babelDeposit(db, A, 'Alice', 1e9, now + 1000)
-  assert(early.accepted === Math.floor(11 * BABEL.multCap * 1), `1 s of mining → only ${early.accepted} accepted`)
+  assert(early.accepted === Math.floor(8 * 1.25 * BABEL.multCap), `1 s of mining → only ${early.accepted} accepted`)
   const bank0 = Number((await db.query('SELECT bank FROM players WHERE address = $1', [A])).rows[0].bank)
   assert(bank0 === early.accepted, 'offered BTC is paid into the gold bank 1:1')
   await babelEaten(db, A, now + 2000)
@@ -47,7 +48,7 @@ async function main() {
   let tierUps = 0
   let bonusSeen = 0
   now += 5000
-  for (let i = 0; i < 400 && !(await babelState(db, now)).judgment; i++) {
+  for (let i = 0; i < 1000 && !(await babelState(db, now)).judgment; i++) {
     now += 3600e3
     const r = await babelDeposit(db, A, 'Alice', 1e9, now)
     if (r.tierUp) {
@@ -78,7 +79,17 @@ async function main() {
   const pc = (await db.query('SELECT bank, babel_tool, armory, best_level FROM players WHERE address = $1', [C])).rows[0]
   assert(Number(pc.bank) === 50000 && Number(pc.babel_tool) === 1, `gold paid, machine kept (${pc.bank}, ${pc.babel_tool})`)
   assert(!(await buyTool(db, C, 1)).ok, 'cannot buy the same machine twice')
-  assert(kitOf(pc).rate === 1 * TOOLS[1].mult, 'mining speed = weapon × machine')
+  assert(kitOf(pc).rate === TOOLS[1].mult, 'mining speed = your machine (independent from Nightswarm)')
+
+  console.log('babel: many hands')
+  const D = '0x' + 'd4'.repeat(20)
+  await getOrCreate(db, D, 'Dan', false)
+  const t0h = Date.now() + 10 * 86400e3
+  await babelEnter(db, C, 'Cara', t0h)
+  await babelEnter(db, D, 'Dan', t0h)
+  const solo = await babelDeposit(db, C, 'Cara', 10, t0h + 100e3)
+  const pair = await babelDeposit(db, D, 'Dan', 10, t0h + 110e3)
+  assert(solo.hands === 0 && pair.hands === 1 && pair.built === Math.floor(pair.accepted * 1.25), `delivering together: ×${pair.handsMult} (${pair.built} stones for ${pair.accepted} BTC)`)
 
   console.log('babel: routes')
   const app = createApp(db, devAuth)
@@ -90,12 +101,12 @@ async function main() {
     return { status: r.status, json: (await r.json()) as any }
   }
   const e = await post('/api/babel/enter', { name: 'Bob' })
-  assert(e.status === 200 && e.json.kit.cap === 30 && e.json.kit.rate === 1 && e.json.kit.rank === 0 && e.json.era === 2, 'enter: new hunter gets fists + Tattered Sack, era 2')
+  assert(e.status === 200 && e.json.kit.cap === 40 && e.json.kit.rate === 1 && e.json.kit.rank === 0 && e.json.era === 2, 'enter: a new builder gets bare hands + a 40 BTC sack, era 2')
   await new Promise((r) => setTimeout(r, 1200))
   const d = await post('/api/babel/deposit', { name: 'Bob', amount: 999 })
-  assert(d.status === 200 && d.json.accepted >= 4 && d.json.accepted <= 7 && d.json.mine.era === d.json.accepted, `deposit route clamps (${d.json.accepted}) and counts my era share`)
+  assert(d.status === 200 && d.json.accepted >= 1 && d.json.accepted <= 3 && d.json.mine.era === d.json.built, `deposit route clamps (${d.json.accepted}) and counts my era share`)
   const pub = await (await fetch(base + '/api/babel')).json()
-  assert(pub.ok && pub.top.length === 1 && pub.tower.toFloor > 0, 'public tower state')
+  assert(pub.ok && pub.top.length >= 1 && pub.tower.toFloor > 0, 'public tower state')
   server.close()
   console.log('\nBABEL PASSED')
   process.exit(0)

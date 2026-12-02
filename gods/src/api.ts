@@ -9,7 +9,7 @@ export type BabelState = {
   mine: { era: number; tier: number }; lastEra: { era: number; top: string | null } | null; now: number
 }
 export type Enter = BabelState & { guest: boolean; kit: Kit; me: Me; bank: number }
-export type Deposit = BabelState & { accepted: number; gold: number; tierUp: boolean; floorUp: boolean; bonus: number; smite: boolean; me: Me; kit: Kit; bank: number }
+export type Deposit = BabelState & { accepted: number; built: number; hands: number; handsMult: number; gold: number; tierUp: boolean; floorUp: boolean; bonus: number; smite: boolean; me: Me; kit: Kit; bank: number }
 
 async function call(method: 'GET' | 'POST', path: string, body?: unknown): Promise<any> {
   const res = await signedFetch({

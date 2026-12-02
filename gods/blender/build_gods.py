@@ -688,6 +688,16 @@ def build_tower():
         B.cyl(bx, 1.1, bz, 0.35, 0.3, 'gold', seg=12, r_top=0.6)
         B.billboard_cross(bx, 1.3, bz, 1.0, 1.4, 'flame', n=3)
         coin_mesh(B, bx, 2.7, bz, 0.35, 0.06, 'coinf', 'coine', yaw=math.degrees(-a) + 90)
+    # the way in: a ramp from the valley floor up onto the podium, ending where the spiral begins (north side)
+    H = L.PODIUM_H
+    r0, r1 = L.TOWER_R0 + 0.02, L.TOWER_R0 + 2.6
+    N = 10
+    P = lambda r, t, y: (tx + r * math.sin(t), y, tz + r * math.cos(t))
+    for i in range(N):
+        t0, t1 = math.radians(-50 + 50 * i / N), math.radians(-50 + 50 * (i + 1) / N)
+        y0, y1 = 0.02 + H * i / N, 0.02 + H * (i + 1) / N
+        B.quad(P(r0, t0, y0), P(r0, t1, y1), P(r1, t1, y1), P(r1, t0, y0), 'stone', uv=((0, 0), (1, 0), (1, 1), (0, 1)))
+        B.quad(P(r1, t0, y0), P(r1, t1, y1), P(r1, t1, 0), P(r1, t0, 0), 'gold', uv=((0, 0), (1, 0), (1, 1), (0, 1)))
     B.emit('podium')
     finish('podium')
 
@@ -1272,7 +1282,151 @@ def make_key_icon():
     im.save(os.path.join(GODS, 'images', 'key_mouse.png'))
 
 
-PARTS = {'tools': build_tools, 'icons': render_icons, 'keys': make_key_icon, 'chest': build_chest, 'terrain': build_terrain, 'veins': build_veins, 'tower': build_tower, 'god': build_god, 'bags': build_bags, 'fx': build_fx}
+RAMP_W = [2.6 - s_ * 0.09 for s_ in range(11)]
+
+
+def build_ramp():
+    """the spiral way up the tower: one 36° segment per floor (one turn per storey), rising one floor height.
+    Segment for storey s: inner edge on the storey wall, from yaw 0° to 36° (point at yaw t = (r·sin t, y, r·cos t)), y 0 → FLOOR_H.
+    The scene places floor f's segment at yaw f·36° on top of floor f. Outer parapet + an invisible rail you cannot fall through."""
+    print('ramp')
+    stone = tpath('podium.jpg')
+    H = L.FLOOR_H
+    for si in range(11):
+        r0 = L.STOREY_R[si] + 0.02
+        W = RAMP_W[si]
+        r1 = r0 + W
+        M = scene()
+        M.add('stone', '#ffffff', rough=0.85, tex=stone, tile=2.0)
+        M.add('gold', '#F2C14E', metal=1.0, rough=0.25, emit='#FFB020', strength=0.35)
+        B = Builder(M)
+        N = 8
+        P = lambda r, t, y: (r * math.sin(t), y, r * math.cos(t))
+        for i in range(N):
+            t0, t1 = math.radians(36 * i / N), math.radians(36 * (i + 1) / N)
+            y0, y1 = H * i / N, H * (i + 1) / N
+            # walkable top
+            B.quad(P(r0, t0, y0), P(r0, t1, y1), P(r1, t1, y1), P(r1, t0, y0), 'stone', uv=((0, 0), (1, 0), (1, 1), (0, 1)))
+            # underside + outer face
+            B.quad(P(r1, t0, y0 - 0.3), P(r1, t1, y1 - 0.3), P(r0, t1, y1 - 0.3), P(r0, t0, y0 - 0.3), 'stone', uv=((0, 0), (1, 0), (1, 1), (0, 1)))
+            B.quad(P(r1, t0, y0), P(r1, t1, y1), P(r1, t1, y1 - 0.3), P(r1, t0, y0 - 0.3), 'gold', uv=((0, 0), (1, 0), (1, 1), (0, 1)))
+            # parapet
+            ra, rb = r1 - 0.14, r1
+            B.quad(P(rb, t0, y0 + 0.55), P(rb, t1, y1 + 0.55), P(rb, t1, y1), P(rb, t0, y0), 'stone', uv=((0, 0), (1, 0), (1, 0.3), (0, 0.3)))
+            B.quad(P(ra, t1, y1 + 0.55), P(ra, t0, y0 + 0.55), P(ra, t0, y0), P(ra, t1, y1), 'stone', uv=((0, 0), (1, 0), (1, 0.3), (0, 0.3)))
+            B.quad(P(ra, t0, y0 + 0.55), P(ra, t1, y1 + 0.55), P(rb, t1, y1 + 0.6), P(rb, t0, y0 + 0.6), 'gold', uv=((0, 0), (1, 0), (1, 1), (0, 1)))
+            # invisible rail (taller than the parapet)
+            B.faces(B.col, [P(rb, t0, y0), P(rb, t1, y1), P(rb, t1, y1 + 1.4), P(rb, t0, y0 + 1.4)], [[0, 1, 2, 3], [3, 2, 1, 0]])
+        B.emit('ramp')
+        finish(f'ramp_{si:02d}')
+
+
+def build_altar():
+    """the construction site on top of the tower (unit radius 1 — scaled to the storey): a gold-rimmed floor you
+    walk onto to lay your stones, scaffold posts + a glowing ring"""
+    print('altar')
+    M = scene()
+    M.add('stone', '#ffffff', rough=0.85, tex=tpath('podium.jpg'), tile=0.25)
+    M.add('gold', '#F2C14E', metal=1.0, rough=0.2, emit='#FFB020', strength=0.8)
+    M.add('ring', '#ffffff', tex=tex_glow('altar_ring.png', '#FFD86A', ring=True, n=512), emit_tex=True, strength=3, tile=None)
+    B = Builder(M)
+    seg = 32
+    vs = [(0, 0, 0)] + [(math.cos(2 * math.pi * i / seg) * 1.0, 0, math.sin(2 * math.pi * i / seg) * 1.0) for i in range(seg)]
+    B.faces(B.a('stone'), vs, [[0, 1 + (i + 1) % seg, 1 + i] for i in range(seg)])
+    B.ring(0, 0.0, 0, 0.95, 1.02, 0.05, 'gold', seg=seg)
+    B.quad((0.9, 0.03, -0.9), (-0.9, 0.03, -0.9), (-0.9, 0.03, 0.9), (0.9, 0.03, 0.9), 'ring')
+    B.emit('altar')
+    finish('altar')
+
+
+def build_arrow():
+    """the big golden 'go here' arrow (points down, tip at the origin)"""
+    print('arrow')
+    M = scene()
+    M.add('gold', '#FFD45A', metal=0.6, rough=0.3, emit='#FFB020', strength=2.2)
+    M.add('glow', '#ffffff', tex=tex_glow('arrow_glow.png', '#FFC23A', power=1.6), emit_tex=True, strength=3, tile=None)
+    B = Builder(M)
+    seg = 4
+    # a chunky 4-sided arrow: cone tip + square shaft
+    tip = [(0, 0, 0)] + [(math.cos(math.pi / 4 + i * math.pi / 2) * 0.9, 1.1, math.sin(math.pi / 4 + i * math.pi / 2) * 0.9) for i in range(4)]
+    B.faces(B.a('gold'), tip, [[0, 1 + (i + 1) % 4, 1 + i] for i in range(4)] + [[1, 2, 3, 4]])
+    B.box(0, 1.9, 0, 0.6, 1.6, 0.6, 'gold')
+    import fxlib  # noqa
+    fxlib.cross3(B, 3.2, 'glow')
+    B.emit('arrow')
+    finish('arrow')
+
+
+def render_howto():
+    """three big pictures for the first-time 'how to play': MINE · CLIMB · BUILD"""
+    from mathutils import Vector
+    out = os.path.join(GODS, 'images')
+    shots = {
+        'howto_mine': (['vein'], (3.6, 3.0, 6.0), (0, 1.0, 0.5)),
+        'howto_climb': (['tower'], (40, 22, 40), (0, 12, 0)),
+        'howto_build': (['altar_scene'], (5.5, 5, 6.5), (0, 1, 0)),
+    }
+    for name, (parts, eye, look) in shots.items():
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        sc = bpy.context.scene
+
+        def imp(f, loc=(0, 0, 0), yaw=0.0, scale=(1, 1, 1)):
+            before = set(bpy.data.objects)
+            bpy.ops.import_scene.gltf(filepath=os.path.join(C.MODELS, f))
+            root = bpy.data.objects.new('r', None)
+            sc.collection.objects.link(root)
+            for o in bpy.data.objects:
+                if o not in before and o.parent is None and o is not root:
+                    o.parent = root
+            root.location = C.to_b(loc)
+            root.rotation_euler = (0, 0, math.radians(yaw))
+            root.scale = (scale[0], scale[2], scale[1])
+        if parts[0] == 'vein':
+            imp('vein.glb')
+            imp('coin.glb', (0.9, 2.6, 1.4), 30, (2, 2, 2))
+            imp('tool_pickaxe.glb', (-1.2, 1.6, 2.2), 140)
+        elif parts[0] == 'tower':
+            for f in range(36):
+                si = f // 10
+                r = L.STOREY_R[si]
+                imp(f'tower/t04_{f % 10}.gltf', (0, L.PODIUM_H + f * L.FLOOR_H, 0), si * 11.25, (r, L.FLOOR_H, r))
+                imp(f'ramp_{si:02d}.glb', (0, L.PODIUM_H + f * L.FLOOR_H, 0), f * 36)
+            imp('arrow.glb', (0, L.PODIUM_H + 36 * L.FLOOR_H + 4, 0), 0, (2.5, 2.5, 2.5))
+        else:
+            imp('altar.glb', (0, 0, 0), 0, (3, 1, 3))
+            imp('tower/t04_0.gltf', (0, -0.74, 0), 0, (3, 0.74, 3))
+            imp('scaffold.glb', (0, 0, 0), 0, (3, 0.6, 3))
+            imp('bag_03.glb', (0.4, 0.9, 0.3), 0, (1.6, 1.6, 1.6))
+            for k in range(7):
+                imp('coin.glb', (math.cos(k) * 1.2, 1.6 + k * 0.35, math.sin(k) * 1.2), k * 50, (1.5, 1.5, 1.5))
+        w = bpy.data.worlds.new('w')
+        sc.world = w
+        w.use_nodes = True
+        bg = w.node_tree.nodes['Background']
+        bg.inputs['Color'].default_value = (0.25, 0.12, 0.3, 1)
+        bg.inputs['Strength'].default_value = 1.0
+        sun = bpy.data.objects.new('sun', bpy.data.lights.new('sun', 'SUN'))
+        sun.data.energy = 4
+        sun.data.color = (1, 0.85, 0.65)
+        sc.collection.objects.link(sun)
+        sun.rotation_euler = (0.9, 0.2, 0.7)
+        cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam'))
+        cam.data.lens = 40
+        sc.collection.objects.link(cam)
+        sc.camera = cam
+        e, l = Vector(C.to_b(eye)), Vector(C.to_b(look))
+        cam.location = e
+        cam.rotation_euler = (l - e).to_track_quat('-Z', 'Y').to_euler()
+        sc.render.engine = 'CYCLES'
+        sc.cycles.samples = 24
+        sc.cycles.use_denoising = True
+        sc.render.film_transparent = True
+        sc.render.resolution_x = sc.render.resolution_y = 384
+        sc.render.filepath = os.path.join(out, f'{name}.png')
+        bpy.ops.render.render(write_still=True)
+
+
+PARTS = {'ramp': build_ramp, 'altar': build_altar, 'arrow': build_arrow, 'howto': render_howto, 'tools': build_tools, 'icons': render_icons, 'keys': make_key_icon, 'chest': build_chest, 'terrain': build_terrain, 'veins': build_veins, 'tower': build_tower, 'god': build_god, 'bags': build_bags, 'fx': build_fx}
 
 if __name__ == '__main__':
     want = sys.argv[1:] or list(PARTS)

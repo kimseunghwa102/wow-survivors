@@ -49,6 +49,10 @@ function light(pos: Vector3, color: string, intensity: number, range: number) {
 /** the Miner's Shop stall (faces the arrival) */
 export const SHOP = { x: 25.0, z: 7.0, yaw: 90 }
 export let onShop: (() => void) | null = null
+let onVein: ((i: number) => void) | null = null
+export function setVeinHandler(fn: (i: number) => void) {
+  onVein = fn
+}
 export function setShopHandler(fn: () => void) {
   onShop = fn
 }
@@ -68,7 +72,8 @@ export function buildWorld() {
   for (const v of LAYOUT.veins) {
     const e = ent(undefined, V(v.x, v.y, v.z), yawQ(v.yaw))
     GltfContainer.create(e, { src: 'models/vein.glb', visibleMeshesCollisionMask: PHYS | PTR, invisibleMeshesCollisionMask: 0 })
-    pointerEventsSystem.onPointerDown({ entity: e, opts: { button: InputAction.IA_POINTER, hoverText: 'HOLD LEFT CLICK — mine bitcoin', maxDistance: 10 } }, () => {})
+    const idx = veins.length
+    pointerEventsSystem.onPointerDown({ entity: e, opts: { button: InputAction.IA_POINTER, hoverText: 'TAP TO MINE', maxDistance: 12 } }, () => onVein && onVein(idx))
     const glow = ent('models/vein_glow.glb', V(v.x, v.y + 1.3, v.z))
     veins.push({ e, glow, x: v.x, y: v.y, z: v.z, sx: v.sx, sz: v.sz })
   }
@@ -92,12 +97,7 @@ export function buildWorld() {
   // arrival signs
   const [sx, sz] = LAYOUT.spawn
   text(V(sx + 1.5, 6.2, sz + 3.5), 'WOW — LAND OF THE GODS', 4.2, '#FFE9A8', { billboard: true, outline: '#3A2400' })
-  text(V(sx + 1.5, 5.2, sz + 3.5), 'mine bitcoin · raise the Tower of Babel · do not rest', 1.8, '#FFF6D8', { billboard: true, outline: '#2A1A00' })
-  text(
-    V(sx - 2.0, 2.6, sz + 2.5),
-    '<b>HOW IT WORKS</b>\nHold LEFT CLICK at a glowing BTC vein to mine.\nYour WOW NIGHTSWARM weapon is your pickaxe.\nYour Nightswarm level decides your bag.\nCarry it to the TOWER OF BABEL and offer it:\nthe tower rises and the BTC becomes gold.\n\n<color=#FF7A6A>Stop mining for 30 seconds\nand the god will take you.</color>',
-    1.05, '#FFFFFF', { billboard: true, outline: '#000000' }
-  )
+  text(V(sx + 1.5, 5.2, sz + 3.5), 'mine gold · climb · build the Tower of Babel together', 1.8, '#FFF6D8', { billboard: true, outline: '#2A1A00' })
   // THE MINER'S SHOP by the arrival
   const shop = ent(undefined, V(SHOP.x, 0, SHOP.z), yawQ(SHOP.yaw))
   GltfContainer.create(shop, { src: 'models/shop.glb', visibleMeshesCollisionMask: PHYS | PTR, invisibleMeshesCollisionMask: 0 })
@@ -121,6 +121,10 @@ export function goCastle() {
 
 // ───────────────────────── the Tower of Babel ─────────────────────────
 const floors: Entity[] = []
+const ramps: Entity[] = []
+let altar: Entity
+let descend: Entity
+export let arrow: Entity
 const storeyCol: Entity[] = []
 let scaffold: Entity
 let building: Entity
@@ -146,12 +150,17 @@ function setupTower() {
     MeshCollider.setCylinder(e, 0.5, 0.5, PHYS)
     storeyCol.push(e)
   }
+  // the spiral way up: one segment per floor, one turn per storey
+  for (let f = 0; f < T.floors; f++) ramps.push(ent(undefined, V(T.x, floorY(f), T.z), yawQ(f * 36)))
+  altar = ent('models/altar.glb')
+  descend = ent('models/fx_ring.glb')
+  arrow = ent('models/arrow.glb')
+  Tween.setRotateContinuous(arrow, Quaternion.fromEulerDegrees(0, 1, 0), 90)
   scaffold = ent('models/scaffold.glb')
   building = ent()
   crown = ent('models/crown.glb')
   towerSign = text(V(T.x, 5.4, T.z - T.offerR - 0.6), '', 2.6, '#FFE9A8', { billboard: true, outline: '#2A1A00' })
   towerSub = text(V(T.x, 4.4, T.z - T.offerR - 0.6), '', 1.4, '#FFFFFF', { billboard: true, outline: '#000000' })
-  text(V(T.x, 3.4, T.z - T.offerR - 0.6), 'stand on the golden ring to OFFER your bag', 1.1, '#FFD86A', { billboard: true, outline: '#2A1A00' })
 }
 
 /** shows the tower `tw`; returns true when the visible floor count changed */
@@ -186,6 +195,10 @@ export function setTower(tw: Tower, judging = false) {
       t.rotation = yawQ(Math.floor(f / 10) * 11.25)
       if (f < fl) GltfContainer.createOrReplace(floors[f], { src: sliceSrc(tier, f), visibleMeshesCollisionMask: 0, invisibleMeshesCollisionMask: 0 })
       else if (GltfContainer.has(floors[f])) GltfContainer.deleteFrom(floors[f])
+      const rs = `models/ramp_${String(Math.floor(f / 10)).padStart(2, '0')}.glb`
+      if (f < fl) {
+        if (!GltfContainer.has(ramps[f])) GltfContainer.create(ramps[f], { src: rs, visibleMeshesCollisionMask: PHYS, invisibleMeshesCollisionMask: PHYS })
+      } else if (GltfContainer.has(ramps[f])) GltfContainer.deleteFrom(ramps[f])
     }
     for (let s = 0; s < 11; s++) {
       const n = Math.max(0, Math.min(10, fl - s * 10))
@@ -200,6 +213,14 @@ export function setTower(tw: Tower, judging = false) {
     shownTier = tier
     shownFloor = fl
     shownProg = -1
+    // the construction site on top + the way down
+    const ra = storeyR(Math.min(10, Math.floor(fl / 10)))
+    const at = Transform.getMutable(altar)
+    at.position = V(T.x, floorY(fl) + 0.02, T.z)
+    at.scale = V(ra, 1, ra)
+    const dt_ = Transform.getMutable(descend)
+    dt_.position = fl > 3 ? V(T.x, floorY(fl) + 0.08, T.z) : HIDE
+    dt_.scale = V(1.4, 1, 1.4)
   }
   if (Math.abs(prog - shownProg) > 0.002) {
     shownProg = prog
@@ -236,6 +257,9 @@ export function setTower(tw: Tower, judging = false) {
 }
 
 export const towerTopY = () => floorY(Math.max(0, shownFloor)) + 2
+/** the floor you stand on at the top of the tower */
+export const topY = () => floorY(Math.max(0, shownFloor))
+export const topR = () => storeyR(Math.min(10, Math.floor(Math.max(0, shownFloor) / 10)))
 
 /** THE JUDGMENT: the god's fist comes down and the tower crumbles, top first */
 function collapseTower() {
@@ -263,6 +287,9 @@ function collapseTower() {
     })
   }
   for (const c of storeyCol) Transform.getMutable(c).position = HIDE
+  for (const r of ramps) if (GltfContainer.has(r)) GltfContainer.deleteFrom(r)
+  Transform.getMutable(altar).position = HIDE
+  Transform.getMutable(descend).position = HIDE
   Transform.getMutable(scaffold).position = HIDE
   Transform.getMutable(building).position = HIDE
   Transform.getMutable(crown).position = HIDE

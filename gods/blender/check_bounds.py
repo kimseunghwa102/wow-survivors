@@ -78,6 +78,18 @@ check('crown', (tx, L.PODIUM_H + 110 * L.FLOOR_H, tz), 0, scale=(r, r, r))
 for (x, y, z) in L.CHESTS:
     check('chest', (x, y, z), (x * 37) % 360, tag=f'@{x},{z}')
 check('shop', (25.0, 0, 7.0), 90)
+for f in range(L.FLOORS):
+    check(f'ramp_{f // 10:02d}', (tx, L.PODIUM_H + f * L.FLOOR_H, tz), f * 36, tag=f'@{f}')
+for fl in (0, 55, 109, 110):
+    r = L.STOREY_R[min(10, fl // 10)]
+    y = L.PODIUM_H + fl * L.FLOOR_H
+    check('altar', (tx, y + 0.02, tz), 0, scale=(r, 1, r), tag=f'@{fl}')
+    check('fx_ring', (tx, y + 0.08, tz), 0, scale=(1.4, 1, 1.4), tag=f'@{fl}')
+    for yw in (0, 45, 90):
+        check('arrow', (tx, min(y + 5, 84) + 0.4, tz), yw, scale=(2.2, 2.2, 2.2), tag=f'@{fl}')
+for v in L.VEINS:
+    for yw in (0, 45):
+        check('arrow', (v['x'], v['y'] + 4.6, v['z']), yw, scale=(1.2, 1.2, 1.2), tag=f"@{v['x']},{v['z']}")
 print(f'checked {checked} meshes')
 if bad:
     print('OUT OF BOUNDS:')
