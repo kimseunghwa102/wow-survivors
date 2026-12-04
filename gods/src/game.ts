@@ -1,657 +1,733 @@
-// WOW — LAND OF THE GODS: THE CLIFF VILLAGE.
-// Mine gold ore in the valley → climb the Gods' Cliff → bring it home to your own ledge (ore turns into gold there,
-// the better the home the more it pays) → build your home up, buy defences, better machines and boots.
-// Homes are visible to everyone: they crumble when neglected (gone after 5 days, the ledge is free again) and every
-// player may raid one home a day. Gold is shared with WOW Nightswarm.
+// WOW SKY ACES: fly a small jet over a pixel archipelago, guns fire by themselves at whatever sits in the gunsight,
+// hold an enemy in the sight to LOCK and fire a homing missile. Waves of AI fighters (a bomber every 5th wave);
+// every kill pays gold (shared with WOW Nightswarm) that buys upgrades, and the plane evolves as it grows stronger.
 import {
-  engine, Entity, Transform, GltfContainer, Tween, EasingFunction, TextShape, inputSystem, InputAction, PointerEventType,
-  AvatarAttach, AvatarAnchorPointType, InputModifier, AvatarLocomotionSettings, executeTask
+  engine, Entity, Transform, GltfContainer, Tween, EasingFunction, inputSystem, InputAction, PointerEventType, MainCamera, VirtualCamera,
+  Billboard, BillboardMode, executeTask
 } from '@dcl/sdk/ecs'
-import { Vector3, Quaternion, Color4 } from '@dcl/sdk/math'
+import { Vector3, Quaternion } from '@dcl/sdk/math'
 import { MessageBus } from '@dcl/sdk/message-bus'
 import { getPlayer } from '@dcl/sdk/players'
 import { movePlayerTo } from '~system/RestrictedActions'
-import { ARMORY, TOOLS, BAGS, RANKS, NUGGET, CLIFF, fmt, repairPerHp } from './defs'
+import { STATS, Stat, Ups, ZERO, statsOf, tierOf, upCost, SKY, fmt } from './defs'
 import * as api from './api'
-import type { Kit, Miner, Home, MyHome, News, Village, Full } from './api'
+import type { Top } from './api'
 import { LAYOUT } from './layout'
-import { V, ent, text, setText, veins, setShopHandler, setVeinHandler, setPlotHandler, setLiftHandler, setPlot, shakeHouse, refreshTexts, PLOTS, PlotDef, onPlotAt, plotDoor, godLook, Pool, fly, HIDE, arrow, worldStep } from './world'
+import { V, ent, text, setText, HIDE, yawQ, safe, owned, groundY, CEIL, PAD, BOOTH, HANGAR, setFlyHandler, setPadJet } from './world'
 import { play } from './sfx'
-import { t, houseName, guardName, bootName, toolName, onLang } from './i18n'
+import { t } from './i18n'
 
 // ───────────────────────── state ─────────────────────────
 export const G = {
-  name: 'Builder',
+  name: 'Pilot',
   id: '',
   online: false,
   guest: false,
-  status: 'waking the save server…',
-  kit: { armory: 0, tool: 0, rate: 1, level: 1, bag: 0, cap: 40, rank: 0, rankBonus: 0 } as Kit,
-  miner: { total: 0, trips: 0, eaten: 0, rank: 0 } as Miner,
   bank: 0,
-  bag: 0,
-  homes: new Map<number, Home>(),
-  home: null as MyHome | null,
-  top: [] as Village['top'],
-  taken: 0,
-  total: PLOTS.length,
-  mining: false,
-  nearVein: false,
-  tapVein: -1,
-  /** the ledge you stand on (-1 none) */
-  on: -1,
-  /** the ledge whose card is open (-1 none) */
-  panel: -1,
-  height: 0,
-  depositing: false,
-  acting: false,
-  msg: '',
-  banner: '',
-  bannerT: 0,
-  feed: [] as { text: string; color: string; t: number }[],
+  ups: { ...ZERO } as Ups,
+  best: 0,
+  kills: 0,
+  top: [] as Top[],
   langOpen: true,
   rulesOpen: true,
-  shopOpen: false,
-  shopTab: 0,
-  shopMsg: '',
-  firstHome: true
+  hangarOpen: false,
+  flying: false,
+  hp: 100,
+  maxHp: 100,
+  wave: 0,
+  left: 0,
+  missiles: 2,
+  reloadT: 0,
+  locked: false,
+  lockFrac: 0,
+  boosting: false,
+  warn: '' as '' | 'edge' | 'ceil' | 'low',
+  earned: 0,
+  runKills: 0,
+  wingman: false,
+  padX: 0,
+  padY: 0,
+  padBoost: false,
+  banner: '',
+  bannerT: 0,
+  msg: '',
+  busy: false,
+  dead: false,
+  results: null as null | { wave: number; kills: number; gold: number }
 }
-export function banner(t: string, s = 3) {
-  G.banner = t
-  G.bannerT = s
-}
-function feed(text: string, color = '#FFE9A8') {
-  G.feed.unshift({ text, color, t: 10 })
-  if (G.feed.length > 5) G.feed.pop()
-}
-export const bagDef = () => BAGS[Math.min(BAGS.length - 1, G.kit.bag)]
-export const myPlot = () => (G.home && G.home.plot >= 0 ? PLOTS[G.home.plot] : null)
-export const myLevel = () => (G.home ? G.home.level : 0)
-const me = () => Transform.getOrNull(engine.PlayerEntity)?.position ?? V(LAYOUT.spawn[0], 0, LAYOUT.spawn[1])
-const flat = (a: Vector3, x: number, z: number) => Math.hypot(a.x - x, a.z - z)
-function bagPos() {
-  const t = Transform.getOrNull(engine.PlayerEntity)
-  if (!t) return me()
-  return Vector3.add(t.position, Vector3.rotate(V(0, 0.55, -0.4), t.rotation))
-}
-
-// ───────────────────────── your gear (and everyone else's): bag on the back, weapon in hand ─────────────────────────
-type Rig = {
-  root: Entity; bag: Entity; wpn: Entity; label: Entity; pile: Entity[]; shown: number; mach: Entity; arm: Entity; tool: number; held: string; tk: number
-  bagT: number; wT: number; swing: number; fill: number; last: number; cap: number; b: number; m: boolean
-}
-/** AAPT_POSITION sits at the avatar's feet: everything is lifted to the body */
-const BODY_Y = 0.95
-/** a heap of BTC coins on top of the bag (bag-local units): it grows with every coin you mine */
-const PILE: { p: Vector3; q: Quaternion }[] = []
-{
-  const layers: [number, number, number][] = [[0.4, 0.36, 10], [0.5, 0.29, 9], [0.6, 0.22, 8], [0.7, 0.15, 6], [0.8, 0.08, 4], [0.9, 0, 1]]
-  let k = 0
-  for (const [y, r, n] of layers)
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2 + y * 7
-      PILE.push({ p: V(Math.cos(a) * r, y + ((k * 37) % 10) * 0.004, Math.sin(a) * r), q: Quaternion.fromEulerDegrees(55 + ((k * 53) % 35), (k * 71) % 360, ((k * 29) % 30) - 15) })
-      k++
-    }
-}
-const COIN_S = 0.55
-function makeRig(avatarId?: string): Rig {
-  const root = engine.addEntity()
-  AvatarAttach.create(root, avatarId ? { avatarId, anchorPointId: AvatarAnchorPointType.AAPT_POSITION } : { anchorPointId: AvatarAnchorPointType.AAPT_POSITION })
-  const bag = ent(undefined, V(0, BODY_Y + 0.25, -0.4), undefined, V(1, 1, 1), root)
-  const wpn = ent(undefined, V(0.38, BODY_Y + 0.15, 0.34), Quaternion.fromEulerDegrees(-35, -20, 0), V(1, 1, 1), root)
-  const label = text(V(0, BODY_Y + 1.45, 0), '', 1.1, '#FFD86A', { billboard: true, outline: '#2A1A00', parent: root })
-  const pile = PILE.map((c) => ent('models/coin.glb', c.p, c.q, V(0, 0, 0), bag))
-  const mach = ent(undefined, V(1.35, 0, 0.35), undefined, V(0, 0, 0), root)
-  const arm = ent('models/tool_excavator_arm.glb', V(0.2, 0.55, 0.3), undefined, V(1, 1, 1), mach)
-  return { root, bag, wpn, label, pile, mach, arm, tool: -1, held: '', tk: 0, shown: 0, bagT: -1, wT: -1, swing: 0, fill: 0, last: 0, cap: 30, b: 0, m: false }
-}
-function drawRig(r: Rig, bagT: number, wT: number, b: number, cap: number, dt: number, tool = 0) {
-  if (tool !== r.tool) {
-    r.tool = tool
-    if (tool >= 4) {
-      GltfContainer.createOrReplace(r.mach, { src: 'models/tool_excavator.glb', visibleMeshesCollisionMask: 0, invisibleMeshesCollisionMask: 0 })
-      Transform.getMutable(r.mach).scale = V(1, 1, 1)
-    } else Transform.getMutable(r.mach).scale = V(0, 0, 0)
-  }
-  const heldSrc = tool >= 1 && tool <= 3 ? TOOLS[tool].model! : ARMORY[wT].model
-  if (heldSrc !== r.held) {
-    r.held = heldSrc
-    GltfContainer.createOrReplace(r.wpn, { src: heldSrc, visibleMeshesCollisionMask: 0, invisibleMeshesCollisionMask: 0 })
-  }
-  if (bagT !== r.bagT) {
-    r.bagT = bagT
-    GltfContainer.createOrReplace(r.bag, { src: `models/bag_${String(bagT).padStart(2, '0')}.glb`, visibleMeshesCollisionMask: 0, invisibleMeshesCollisionMask: 0 })
-  }
-  r.wT = wT
-  const fill = cap > 0 ? Math.min(1, b / cap) : 0
-  r.fill += (fill - r.fill) * Math.min(1, dt * 6)
-  const s = 0.6 + 0.6 * r.fill
-  Transform.getMutable(r.bag).scale = V(s, s, s)
-  // the heap: one more coin pops onto the bag as it fills, all of them vanish when you offer
-  const want = b <= 0 ? 0 : Math.max(1, Math.min(PILE.length, Math.round(Math.pow(fill, 0.8) * PILE.length)))
-  if (want > r.shown) {
-    for (let i = r.shown; i < want; i++)
-      Tween.createOrReplace(r.pile[i], { mode: Tween.Mode.Scale({ start: V(0, 0, 0), end: V(COIN_S, COIN_S, COIN_S) }), duration: 260, easingFunction: EasingFunction.EF_EASEOUTBACK })
-  } else if (want < r.shown) {
-    for (let i = want; i < r.shown; i++) {
-      Tween.deleteFrom(r.pile[i])
-      Transform.getMutable(r.pile[i]).scale = V(0, 0, 0)
-    }
-  }
-  r.shown = want
-  if (r.swing > 0) r.swing = Math.max(0, r.swing - dt)
-  const gun = tool >= 1 && tool <= 3 ? false : !!ARMORY[wT].gun
-  const k = r.swing / 0.22
-  if (tool >= 4) Transform.getMutable(r.arm).rotation = Quaternion.fromEulerDegrees(r.swing > 0 ? 25 - (1 - k) * 45 : -10, 0, 0)
-  const wt = Transform.getMutable(r.wpn)
-  wt.rotation = r.swing > 0 ? Quaternion.fromEulerDegrees(gun ? -4 : 10 + (1 - k) * 60, gun ? 0 : (1 - k) * 150 - 80, 0) : Quaternion.fromEulerDegrees(gun ? -4 : -35, gun ? 0 : -20, 0)
-  setText(r.label, b > 0 ? `ORE ${fmt(b)}${b >= cap ? '  FULL' : ''}` : '')
-  TextShape.getMutable(r.label).textColor = Color4.fromHexString(b >= cap ? '#FF8A5A' : BAGS[bagT].color)
-}
-
-const others = new Map<string, Rig>()
-const bus = new MessageBus()
-
-// ───────────────────────── fx ─────────────────────────
-let sparks: Pool
-let coins: Pool
-let floats: Entity[] = []
-let floatI = 0
-
-function floatText(pos: Vector3, value: string, color: string, size = 1.4) {
-  const e = floats[floatI++ % floats.length]
-  const t = TextShape.getMutable(e)
-  t.text = value
-  t.fontSize = size
-  t.textColor = Color4.fromHexString(color)
-  fly(e, pos, V(pos.x, pos.y + 1.6, pos.z), 900, EasingFunction.EF_EASEOUTQUAD)
-}
-function spark(at: Vector3) {
-  const e = sparks.take()
-  if (!e) return
-  Transform.getMutable(e).position = at
-  Tween.createOrReplace(e, { mode: Tween.Mode.Scale({ start: V(0.4, 0.4, 0.4), end: V(1.6, 1.6, 1.6) }), duration: 220, easingFunction: EasingFunction.EF_EASEOUTQUAD })
-  later(0.24, () => sparks.give(e))
-}
-function coinFly(from: Vector3, to: Vector3, ms: number, delay = 0) {
-  later(delay, () => {
-    const e = coins.take()
-    if (!e) return
-    fly(e, from, to, ms, EasingFunction.EF_EASEINQUAD)
-    later(ms / 1000 + 0.02, () => coins.give(e))
-  })
+export function banner(s: string, sec = 2.5) {
+  G.banner = s
+  G.bannerT = sec
 }
 const timers: { t: number; fn: () => void }[] = []
-function later(s: number, fn: () => void) {
-  timers.push({ t: s, fn })
+const later = (s: number, fn: () => void) => timers.push({ t: s, fn })
+const fwdOf = (yaw: number, pitch: number) => {
+  const cp = Math.cos((pitch * Math.PI) / 180)
+  return V(Math.sin((yaw * Math.PI) / 180) * cp, Math.sin((pitch * Math.PI) / 180), Math.cos((yaw * Math.PI) / 180) * cp)
+}
+const rotOf = (yaw: number, pitch: number, roll: number) => Quaternion.fromEulerDegrees(-pitch, yaw, roll)
+const wrap = (a: number) => ((((a + 180) % 360) + 360) % 360) - 180
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
+/** angle (deg) between the forward vector and the direction to p */
+function offAngle(from: Vector3, fwd: Vector3, p: Vector3) {
+  const d = Vector3.subtract(p, from)
+  const l = Vector3.length(d)
+  if (l < 0.01) return 0
+  return (Math.acos(clamp(Vector3.dot(fwd, Vector3.scale(d, 1 / l)), -1, 1)) * 180) / Math.PI
+}
+/** steer away from the estate edge: a yaw to head for, or null when the way ahead is clear */
+function edgeYaw(p: Vector3, yaw: number, look: number) {
+  const ok = (a: number) => {
+    const f = fwdOf(a, 0)
+    for (const d of [look * 0.5, look]) if (!safe(p.x + f.x * d, p.z + f.z * d, 3)) return false
+    return true
+  }
+  if (ok(yaw)) return null
+  for (const o of [30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180]) if (ok(yaw + o)) return yaw + o
+  // nothing clear ahead: head for the middle of the nearest owned cell
+  const cx = Math.floor(p.x / 16) * 16 + 8
+  const cz = Math.floor(p.z / 16) * 16 + 8
+  return (Math.atan2(cx - p.x, cz - p.z) * 180) / Math.PI
 }
 
+// ───────────────────────── fx pools ─────────────────────────
+class Pool {
+  items: Entity[] = []
+  i = 0
+  constructor(src: string, n: number) {
+    for (let k = 0; k < n; k++) this.items.push(ent(src))
+  }
+  next() {
+    const e = this.items[this.i]
+    this.i = (this.i + 1) % this.items.length
+    return e
+  }
+}
+let puffs: Pool
+let smokes: Pool
+let booms: Pool
+let tracers: Pool
+let etracers: Pool
+function puff(p: Vector3, size: number, life: number, smoke = false) {
+  const e = (smoke ? smokes : puffs).next()
+  const t = Transform.getMutable(e)
+  t.position = p
+  t.rotation = Quaternion.fromEulerDegrees(Math.random() * 90, Math.random() * 90, 0)
+  Tween.createOrReplace(e, { mode: Tween.Mode.Scale({ start: V(size, size, size), end: V(0, 0, 0) }), duration: life * 1000, easingFunction: EasingFunction.EF_EASEINQUAD })
+}
+function boom(p: Vector3, size: number) {
+  const e = booms.next()
+  Transform.getMutable(e).position = p
+  Tween.createOrReplace(e, { mode: Tween.Mode.Scale({ start: V(size * 0.4, size * 0.4, size * 0.4), end: V(0, 0, 0) }), duration: 700, easingFunction: EasingFunction.EF_EASEINQUAD })
+  for (let k = 0; k < 4; k++) puff(V(p.x + (Math.random() - 0.5) * size, p.y + (Math.random() - 0.5) * size, p.z + (Math.random() - 0.5) * size), size * 0.5, 1.4, true)
+  play('s_boom', 0.85 + Math.random() * 0.3)
+}
+function tracer(from: Vector3, to: Vector3, enemy = false) {
+  const e = (enemy ? etracers : tracers).next()
+  const tr = Transform.getMutable(e)
+  tr.rotation = Quaternion.lookRotation(Vector3.subtract(to, from))
+  tr.scale = V(1, 1, 1)
+  Tween.createOrReplace(e, { mode: Tween.Mode.Move({ start: from, end: to }), duration: 110, easingFunction: EasingFunction.EF_LINEAR })
+  later(0.12, () => (Transform.getMutable(e).position = HIDE))
+}
 
-// ───────────────────────── server ─────────────────────────
-let busy = false
-let pollT = 99
-let enterT = 0
-let seenNews = 0
-let seenFeed = 0
-async function connect() {
+// ───────────────────────── the player's plane ─────────────────────────
+let jet: Entity
+let camE: Entity
+let lookE: Entity
+let lockE: Entity
+const P = { pos: V(0, 0, 0), yaw: 0, pitch: 0, roll: 0, speed: 0, gunT: 0, puffT: 0, hitT: 0 }
+let S = statsOf(ZERO)
+let tier = 0
+let jetTier = -1
+function setJet(tr: number) {
+  if (tr === jetTier) return
+  jetTier = tr
+  GltfContainer.createOrReplace(jet, { src: `models/jet_${tr}.glb`, visibleMeshesCollisionMask: 0, invisibleMeshesCollisionMask: 0 })
+}
+
+// ───────────────────────── enemies ─────────────────────────
+type Foe = { e: Entity; pos: Vector3; yaw: number; pitch: number; roll: number; speed: number; hp: number; max: number; boss: boolean; fireT: number; burst: number; alive: boolean; smokeT: number; wobble: number }
+const foes: Foe[] = []
+let lockTarget: Foe | null = null
+let lockT = 0
+type Missile = { e: Entity; pos: Vector3; dir: Vector3; target: Foe | null; life: number; smokeT: number }
+const missiles: Missile[] = []
+let missilePool: Pool
+let waveT = 0
+let toSpawn = 0
+let spawnT = 0
+const pending = { kills: 0, boss: 0, waves: 0 }
+let flushT = 0
+
+function spawnFoe(boss: boolean) {
+  const s = LAYOUT.spawns[Math.floor(Math.random() * LAYOUT.spawns.length)]
+  const e = ent(boss ? 'models/bomber.glb' : 'models/drone.glb')
+  const hp = boss ? 320 + G.wave * 40 : 16 + G.wave * 4
+  const f: Foe = {
+    e, pos: V(s[0], 30 + Math.random() * 30, s[1]), yaw: Math.random() * 360, pitch: 0, roll: 0, speed: boss ? 6.5 : 7.8 + Math.min(3, G.wave * 0.2),
+    hp, max: hp, boss, fireT: 1.5 + Math.random() * 2, burst: 0, alive: true, smokeT: 0, wobble: Math.random() * 10
+  }
+  Transform.getMutable(e).scale = boss ? V(1.4, 1.4, 1.4) : V(1.5, 1.5, 1.5)
+  foes.push(f)
+}
+function killFoe(f: Foe) {
+  f.alive = false
+  boom(f.pos, f.boss ? 6 : 3)
+  engine.removeEntity(f.e)
+  const g = f.boss ? SKY.bossGold[0] + SKY.bossGold[1] * G.wave : SKY.droneGold[0] + SKY.droneGold[1] * G.wave
+  const gold = Math.floor(g * (G.wingman ? SKY.wingmanMult : 1))
+  G.earned += gold
+  G.runKills++
+  pending.kills++
+  if (f.boss) pending.boss++
+  play('s_coin')
+  floatGold(f.pos, `+${fmt(gold)}`)
+  if (lockTarget === f) lockTarget = null
+}
+let floats: Entity[] = []
+let floatI = 0
+function floatGold(p: Vector3, s: string) {
+  const e = floats[floatI]
+  floatI = (floatI + 1) % floats.length
+  setText(e, s)
+  Tween.createOrReplace(e, { mode: Tween.Mode.Move({ start: V(p.x, p.y + 1, p.z), end: V(p.x, p.y + 4, p.z) }), duration: 1200, easingFunction: EasingFunction.EF_EASEOUTQUAD })
+  later(1.25, () => (Transform.getMutable(e).position = HIDE))
+}
+function damageFoe(f: Foe, d: number) {
+  if (!f.alive) return
+  f.hp -= d
+  if (f.hp <= 0) killFoe(f)
+}
+
+function nextWave() {
+  G.wave++
+  const boss = G.wave % 5 === 0
+  toSpawn = boss ? 1 + Math.floor(G.wave / 2) : 2 + G.wave
+  G.left = toSpawn
+  spawnT = 0.5
+  bossNext = boss
+  banner(boss ? t('bossWave', { n: G.wave }) : t('waveN', { n: G.wave }), 2.5)
+  play('s_wave')
+}
+let bossNext = false
+
+// ───────────────────────── take off / land ─────────────────────────
+export function takeOff() {
+  if (G.flying || G.langOpen || G.rulesOpen) return
+  S = statsOf(G.ups)
+  tier = tierOf(G.ups)
+  setJet(tier)
+  G.flying = true
+  G.dead = false
+  G.results = null
+  G.hangarOpen = false
+  G.hp = G.maxHp = S.hp
+  G.missiles = S.missiles
+  G.reloadT = 0
+  G.wave = 0
+  G.earned = 0
+  G.runKills = 0
+  pending.kills = pending.boss = pending.waves = 0
+  P.pos = V(PAD.x, PAD.y + 1.2, PAD.z + 1)
+  P.yaw = 0
+  P.pitch = 12
+  P.roll = 0
+  P.speed = S.speed
+  Transform.getMutable(jet).position = P.pos
+  void movePlayerTo({ newRelativePosition: BOOTH })
+  Transform.getMutable(camE).position = V(P.pos.x, P.pos.y + 2.5, P.pos.z - 7)
+  MainCamera.createOrReplace(engine.CameraEntity, { virtualCameraEntity: camE })
+  Transform.getMutable(PADJET()).scale = V(0, 0, 0)
+  waveT = 2.0
+  toSpawn = 0
+  play('s_level', 0.8)
+  if (!G.guest && G.online)
+    executeTask(async () => {
+      try {
+        await api.takeoff(G.name)
+      } catch {}
+    })
+}
+const PADJET = () => padJetRef
+let padJetRef: Entity
+function land(dead: boolean) {
+  G.flying = false
+  G.dead = dead
+  MainCamera.createOrReplace(engine.CameraEntity, {})
+  Transform.getMutable(jet).position = HIDE
+  Transform.getMutable(lockE).position = HIDE
+  for (const f of foes) if (f.alive) engine.removeEntity(f.e)
+  foes.length = 0
+  for (const m of missiles) Transform.getMutable(m.e).position = HIDE
+  missiles.length = 0
+  lockTarget = null
+  G.locked = false
+  void movePlayerTo({ newRelativePosition: V(HANGAR.x + 1.5, HANGAR.y + 0.3, HANGAR.z + 8.5), cameraTarget: PAD })
+  Transform.getMutable(PADJET()).scale = V(1.6, 1.6, 1.6)
+  G.results = { wave: G.wave, kills: G.runKills, gold: G.earned }
+  void flush(true)
+}
+export const landNow = () => {
+  if (G.flying) land(false)
+}
+
+async function flush(force = false) {
+  if (G.guest || !G.online) return
+  if (!force && pending.kills === 0 && pending.waves === 0) return
+  const r = { kills: pending.kills, boss: pending.boss, waves: pending.waves, wave: Math.max(1, G.wave), wingman: G.wingman }
+  pending.kills = pending.boss = pending.waves = 0
   try {
-    const r = await api.enter(G.name)
-    G.guest = !!r.guest
-    applyFull(r)
-    G.online = true
-    G.status = r.guest ? 'guest — connect a wallet to own a home' : 'gold shared with WOW Nightswarm'
-  } catch (e: any) {
-    G.online = false
-    G.status = `waking the save server… (${String(e?.message ?? e).slice(0, 40)})`
-  }
-}
-function applyFull(r: Full) {
-  if (r.kit) {
-    if (G.online && r.kit.rank > G.kit.rank) {
-      play('g_tierup')
-      later(1.6, () => banner(t('rankUp', { n: r.kit.cap }), 5))
-    }
-    G.kit = r.kit
-  }
-  if (r.miner) G.miner = r.miner
-  if (typeof r.bank === 'number') G.bank = r.bank
-  applyVillage(r)
-}
-function applyVillage(v: Village) {
-  if (!v || !v.plots) return
-  const next = new Map<number, Home>()
-  for (const h of v.plots) next.set(h.id, h)
-  for (const d of PLOTS) {
-    const a = G.homes.get(d.id)
-    const b = next.get(d.id) ?? null
-    if (!a && !b && G.homes.size + next.size > 0) continue
-    if (a && b && a.level === b.level && a.hp === b.hp && a.guard === b.guard && a.owner === b.owner && a.mine === b.mine) continue
-    setPlot(d.id, b)
-  }
-  G.homes = next
-  G.top = v.top ?? []
-  G.taken = v.plots.length
-  G.total = v.total ?? PLOTS.length
-  if (v.me) {
-    const was = G.home
-    G.home = v.me
-    G.bank = v.me.bank
-    applyBoots(v.me.boots)
-    if (was && was.plot >= 0 && v.me.plot < 0) banner(t('homeGone'), 6)
-    for (const n of v.me.news ?? []) {
-      if (n.at > seenNews) {
-        if (seenNews > 0 || Date.now() - n.at < 6 * 3600e3) newsBanner(n)
-      }
-    }
-    seenNews = Math.max(seenNews, ...(v.me.news ?? []).map((n) => n.at), seenNews)
-  }
-  for (const f of [...(v.feed ?? [])].reverse()) {
-    if (f.at > seenFeed && seenFeed > 0) feed(t(f.kind === 'raid' ? 'feedRaid' : f.kind === 'collapse' ? 'newsCollapse' : f.kind === 'upgrade' ? 'feedUp' : 'feedClaim'), f.kind === 'raid' ? '#FF8A6A' : f.kind === 'collapse' ? '#FF5A4A' : '#FFE9A8')
-  }
-  seenFeed = Math.max(seenFeed || 1, ...(v.feed ?? []).map((f) => f.at))
-}
-function newsBanner(n: News) {
-  play(n.kind === 'raid' ? 'g_grab' : 'g_offer')
-  banner(t(n.kind === 'raid' ? 'newsRaid' : n.kind === 'blocked' ? 'newsBlocked' : 'homeGone'), 6)
-}
-const firstHomePlaced = () => {
-  if (G.firstHome) {
-    G.firstHome = false
-    later(1.2, () => banner(t('firstHome'), 7))
-  }
+    const me = await api.reward(G.name, r)
+    if (typeof me.bank === 'number') G.bank = me.bank
+    if (me.top) G.top = me.top
+    if (typeof me.best === 'number') G.best = me.best
+  } catch {}
 }
 
-let bootsShown = -1
-function applyBoots(b: number) {
-  if (b === bootsShown) return
-  bootsShown = b
-  const j = CLIFF.boots[Math.max(0, Math.min(CLIFF.boots.length - 1, b))].jump
-  AvatarLocomotionSettings.createOrReplace(engine.PlayerEntity, { jumpHeight: j, runJumpHeight: j + 0.4, hardLandingCooldown: 0 })
-}
-
-/** run a server action that answers with the full state */
-function action(label: string, fn: () => Promise<any>, ok?: (r: any) => void) {
-  if (G.acting) return
-  if (!G.online) return banner(t('wake'), 3)
-  if (G.guest) return banner(t('guestHome'), 4)
-  G.acting = true
-  G.msg = `${label}…`
+// ───────────────────────── upgrades ─────────────────────────
+export function buyUp(stat: Stat) {
+  if (G.busy) return
+  if (G.guest) return banner(t('guest'), 3)
+  if (G.bank < upCost(G.ups[stat])) return
+  G.busy = true
   executeTask(async () => {
     try {
-      const r = await fn()
-      applyFull(r)
-      if (r.ok === false) {
-        G.msg = String(r.error ?? 'failed').slice(0, 90)
-        play('g_full')
-      } else {
-        G.msg = ''
-        ok && ok(r)
+      const r = await api.upgrade(G.name, stat)
+      if (r.ups) {
+        const before = tierOf(G.ups)
+        G.ups = r.ups
+        G.bank = r.bank
+        if (r.ok === false) G.msg = String(r.error ?? '')
+        else {
+          G.msg = ''
+          play('s_level')
+          const after = tierOf(G.ups)
+          setPadJet(after)
+          if (after > before) banner(t('evolved'), 4)
+        }
       }
     } catch (e: any) {
-      G.msg = String(e?.message ?? e).slice(0, 90)
-      play('g_full')
+      G.msg = String(e?.message ?? e).slice(0, 60)
     }
-    G.acting = false
+    G.busy = false
   })
-}
-
-export function claimPlot(id: number) {
-  const d = PLOTS[id]
-  action('claiming', () => api.claim(id, G.name), (r) => {
-    play('g_tierup')
-    banner(t('claimed'), 4)
-    firstHomePlaced()
-    bus.emit('gh', { n: G.name, k: 'claim', p: id })
-    void d
-  })
-}
-export function upgradeHome() {
-  const next = CLIFF.houses[Math.min(7, myLevel() + 1)]
-  action('building', () => api.upgrade(G.name), (r) => {
-    play('g_tierup')
-    play('g_rise')
-    banner(`${t('built', { house: houseName(myLevel()) })}  ${t('goldX', { m: next.mult })}`, 5)
-    if (r.level === CLIFF.liftLevel) later(2.2, () => banner(t('lift'), 6))
-    const d = myPlot()
-    if (d) for (let i = 0; i < 12; i++) coinFly(V(d.x, d.y + 6, d.z), V(d.x + (Math.random() - 0.5) * 4, d.y + 0.5, d.z + (Math.random() - 0.5) * 4), 700, i * 0.05)
-    bus.emit('gh', { n: G.name, k: 'up', p: G.home?.plot ?? -1 })
-  })
-}
-export function repairHome() {
-  action('repairing', () => api.repair(G.name), () => {
-    play('g_offer')
-    banner(t('repaired'), 3)
-  })
-}
-export function buyGuard(k: number) {
-  action('installing', () => api.buyGuard(k, G.name), () => {
-    play('g_tierup')
-    banner(t('guardOn', { guard: guardName(k) }), 4)
-    bus.emit('gh', { n: G.name, k: 'guard', p: G.home?.plot ?? -1 })
-  })
-}
-export function buyBoots(tier: number) {
-  action('buying', () => api.buyBoots(tier, G.name), () => {
-    play('g_tierup')
-    G.shopMsg = '✓ ' + t('bootsOn', { boots: bootName(tier), j: CLIFF.boots[tier].jump })
-    banner(t('bootsOn', { boots: bootName(tier), j: CLIFF.boots[tier].jump }), 4)
-  })
-}
-export function buyTool(tier: number) {
-  action('buying', () => api.buyTool(tier, G.name), () => {
-    play('g_tierup')
-    G.shopMsg = '✓ ' + t('toolOn', { tool: toolName(tier), m: TOOLS[tier].mult })
-    banner(t('toolOn', { tool: toolName(tier), m: TOOLS[tier].mult }), 4)
-  })
-}
-export function sellAtCamp() {
-  const amount = Math.floor(G.bag)
-  if (amount < 1) return
-  action('selling', () => api.deposit(amount, true, G.name), (r) => {
-    G.bag = Math.max(0, G.bag - amount)
-    play('g_offer')
-    G.shopMsg = '✓ ' + t('stashed', { g: fmt(r.gold) })
-  })
-}
-export function raidPlot(id: number) {
-  const h = G.homes.get(id)
-  if (!h) return
-  const d = PLOTS[id]
-  if (!onPlotAt(d, me()) && Vector3.distance(me(), V(d.x, d.y, d.z)) > 7) return banner(t('walkOnto'), 3)
-  action('raiding', () => api.raid(id, G.name), (r) => {
-    G.panel = -1
-    if (r.blocked) {
-      play('g_grab')
-      banner(t(r.launch ? 'blocked' : 'blockedSoft', { owner: r.owner }), 5)
-      if (r.launch) {
-        later(0.4, () => void movePlayerTo({ newRelativePosition: V(LAYOUT.spawn[0] + 2, 0.5, LAYOUT.spawn[1] + 2) }))
-      }
-      return
-    }
-    play('g_devour')
-    shakeHouse(id)
-    spark(V(d.x, d.y + 2, d.z))
-    floatText(V(d.x, d.y + 3, d.z), `-${r.damage}%   +${fmt(r.loot)}`, '#FF8A6A', 2)
-    banner(r.destroyed ? t('destroyed', { owner: r.owner }) : t('smashed', { owner: r.owner, g: fmt(r.loot) }), 5)
-    bus.emit('gh', { n: G.name, k: 'raid', p: id, o: r.owner })
-  })
-}
-
-async function stash() {
-  const amount = Math.floor(G.bag)
-  if (amount < 1 || G.depositing) return
-  if (!G.online || G.guest) return
-  G.depositing = true
-  const d = myPlot()
-  const p = me()
-  play('g_offer')
-  if (d) for (let i = 0; i < 10; i++) coinFly(V(p.x, p.y + 0.9, p.z), V(d.x + d.nx * 1.0, d.y + 1.5, d.z + d.nz * 1.0), 500, i * 0.06)
-  try {
-    const r = await api.deposit(amount, false, G.name)
-    applyFull(r)
-    if (r.ok === false) throw new Error(r.error)
-    G.bag = Math.max(0, G.bag - amount)
-    floatText(V(p.x, p.y + 2.2, p.z), `${t('stashed', { g: fmt(r.gold) })}${r.mult > 1 ? `  x${r.mult}` : ''}`, '#FFD86A', 1.7)
-    banner(`${t('stashed', { g: fmt(r.gold) })}  ·  ${t('gold')} ${fmt(G.bank)}`, 3)
-  } catch (e: any) {
-    banner(String(e?.message ?? e).slice(0, 70), 3)
-  }
-  G.depositing = false
 }
 
 // ───────────────────────── the loop ─────────────────────────
-let modState = 'none'
-let atkT = 0
+const bus = new MessageBus()
+type Other = { e: Entity; tag: Entity; pos: Vector3; to: Vector3; yaw: number; pitch: number; roll: number; tier: number; last: number }
+const others = new Map<string, Other>()
 let sendT = 0
-let visitT = 0
-let lastOn = -1
-let mineRig: Rig
 
-function nearestVein(p: Vector3) {
-  let best = -1
-  let bd = 1e9
-  for (let i = 0; i < veins.length; i++) {
-    const d = flat(p, veins[i].x, veins[i].z)
-    if (d < bd) {
-      bd = d
-      best = i
+function flyStep(dt: number) {
+  ;(globalThis as any).__skyP = { pos: P.pos, yaw: P.yaw, pitch: P.pitch, foes: foes.filter((f) => f.alive).map((f) => f.pos), wave: G.wave, hp: G.hp, kills: G.runKills, gold: G.earned, warn: G.warn, locked: G.locked, fire: fireMissile }
+  // ── input: keys / joystick / on-screen pad ──
+  let turn = 0
+  let climb = 0
+  if (inputSystem.isPressed(InputAction.IA_LEFT)) turn -= 1
+  if (inputSystem.isPressed(InputAction.IA_RIGHT)) turn += 1
+  if (inputSystem.isPressed(InputAction.IA_FORWARD)) climb += 1
+  if (inputSystem.isPressed(InputAction.IA_BACKWARD)) climb -= 1
+  turn = clamp(turn + G.padX, -1, 1)
+  climb = clamp(climb + G.padY, -1, 1)
+  G.boosting = inputSystem.isPressed(InputAction.IA_JUMP) || G.padBoost
+  if (inputSystem.isTriggered(InputAction.IA_PRIMARY, PointerEventType.PET_DOWN) || inputSystem.isTriggered(InputAction.IA_SECONDARY, PointerEventType.PET_DOWN)) fireMissile()
+
+  // ── the estate edge / ceiling / ground take over the stick ──
+  G.warn = ''
+  let wantYaw: number | null = edgeYaw(P.pos, P.yaw, 10 + P.speed * 0.6)
+  if (wantYaw !== null) {
+    G.warn = 'edge'
+    turn = clamp(wrap(wantYaw - P.yaw) / 25, -1, 1)
+  }
+  const gy = groundY(P.pos.x, P.pos.z)
+  if (P.pos.y > CEIL - 6) {
+    climb = Math.min(climb, -0.6)
+    G.warn = 'ceil'
+  }
+  if (P.pos.y < gy + 3.5) {
+    climb = Math.max(climb, 0.8)
+    G.warn = 'low'
+  }
+  // ── flight model ──
+  P.yaw += turn * S.turn * dt
+  const tp = climb * 38
+  P.pitch += clamp(tp - P.pitch, -90 * dt, 90 * dt)
+  P.roll += clamp(-turn * 50 - P.roll, -160 * dt, 160 * dt)
+  const target = S.speed * (G.boosting ? S.boost : 1)
+  P.speed += clamp(target - P.speed, -14 * dt, 14 * dt)
+  const f = fwdOf(P.yaw, P.pitch)
+  P.pos = Vector3.add(P.pos, Vector3.scale(f, P.speed * dt))
+  P.pos.y = Math.min(CEIL, P.pos.y)
+  if (!owned(P.pos.x, P.pos.z)) {
+    // never leave the estate: bounce back
+    P.pos = Vector3.subtract(P.pos, Vector3.scale(f, P.speed * dt * 2))
+    P.yaw += 180
+  }
+  if (P.pos.y < gy + 0.8) {
+    // scraped the ground / the sea
+    P.pos.y = gy + 1.6
+    P.pitch = 25
+    hurt(12, true)
+  }
+  const tr = Transform.getMutable(jet)
+  tr.position = P.pos
+  tr.rotation = rotOf(P.yaw, P.pitch, P.roll)
+  tr.scale = V(1.2, 1.2, 1.2)
+  // contrails
+  P.puffT -= dt
+  if (P.puffT <= 0) {
+    P.puffT = 0.05
+    const rgt = V(Math.cos((P.yaw * Math.PI) / 180), 0, -Math.sin((P.yaw * Math.PI) / 180))
+    for (const s of [-1, 1]) puff(Vector3.add(Vector3.subtract(P.pos, Vector3.scale(f, 0.9)), Vector3.scale(rgt, s * 1.25)), G.boosting ? 0.28 : 0.18, 0.9)
+    if (G.hp < G.maxHp * 0.35) puff(Vector3.subtract(P.pos, Vector3.scale(f, 1.2)), 0.5, 1.2, true)
+  }
+  // ── the chase camera ──
+  const flat = fwdOf(P.yaw, P.pitch * 0.4)
+  const want = V(P.pos.x - flat.x * 6.5, P.pos.y + 2.2 - flat.y * 6.5, P.pos.z - flat.z * 6.5)
+  const ct = Transform.getMutable(camE)
+  const k = Math.min(1, dt * 6)
+  ct.position = V(ct.position.x + (want.x - ct.position.x) * k, ct.position.y + (want.y - ct.position.y) * k, ct.position.z + (want.z - ct.position.z) * k)
+  Transform.getMutable(lookE).position = Vector3.add(P.pos, Vector3.scale(f, 8))
+
+  // ── guns: fire by themselves at anything in the gunsight ──
+  P.gunT -= dt
+  let gunTarget: Foe | null = null
+  let best = 1e9
+  for (const fo of foes) {
+    if (!fo.alive) continue
+    const d = Vector3.distance(P.pos, fo.pos)
+    if (d > S.gunRange) continue
+    const a = offAngle(P.pos, f, fo.pos)
+    if (a < (fo.boss ? 18 : 14) && a * d < best) {
+      best = a * d
+      gunTarget = fo
     }
   }
-  return { i: best, d: bd }
-}
-/** the best free ledge you can afford (cheapest, then lowest) */
-function bestFree(): PlotDef | null {
-  let best: PlotDef | null = null
-  for (const d of PLOTS) {
-    if (G.homes.has(d.id) || d.price > G.bank) continue
-    if (!best || d.price < best.price || (d.price === best.price && d.y < best.y)) best = d
+  if (gunTarget && P.gunT <= 0) {
+    P.gunT = 1 / S.gunRate
+    const nose = Vector3.add(P.pos, Vector3.scale(f, 1.2))
+    tracer(nose, gunTarget.pos)
+    play('s_gun', 0.9 + Math.random() * 0.2)
+    damageFoe(gunTarget, S.gunDmg)
   }
-  return best
+  // ── lock-on ──
+  let cand: Foe | null = null
+  let cb = 1e9
+  for (const fo of foes) {
+    if (!fo.alive) continue
+    const d = Vector3.distance(P.pos, fo.pos)
+    if (d > S.lockRange) continue
+    const a = offAngle(P.pos, f, fo.pos)
+    if (a < S.lockCone && a < cb) {
+      cb = a
+      cand = fo
+    }
+  }
+  if (cand && cand === lockTarget) lockT += dt
+  else {
+    lockTarget = cand
+    lockT = 0
+  }
+  const wasLocked = G.locked
+  G.lockFrac = lockTarget ? Math.min(1, lockT / S.lockTime) : 0
+  G.locked = !!lockTarget && lockT >= S.lockTime
+  if (lockTarget && !G.locked) play('s_lock')
+  if (G.locked && !wasLocked) play('s_locked')
+  const lt = Transform.getMutable(lockE)
+  if (lockTarget) {
+    lt.position = lockTarget.pos
+    const s = G.locked ? (lockTarget.boss ? 3 : 1.6) : (lockTarget.boss ? 3 : 1.6) * (2.2 - G.lockFrac)
+    lt.scale = V(s, s, s)
+  } else lt.position = HIDE
+  // ── missiles reload ──
+  if (G.missiles < S.missiles) {
+    G.reloadT += dt
+    if (G.reloadT >= S.reload) {
+      G.reloadT = 0
+      G.missiles++
+    }
+  } else G.reloadT = 0
+
+  // ── waves ──
+  if (toSpawn > 0) {
+    spawnT -= dt
+    if (spawnT <= 0) {
+      spawnT = 0.9
+      const boss = bossNext && toSpawn === 1 + Math.floor(G.wave / 2)
+      spawnFoe(boss)
+      toSpawn--
+    }
+  }
+  const alive = foes.filter((x) => x.alive).length
+  G.left = alive + toSpawn
+  if (G.left === 0) {
+    waveT -= dt
+    if (waveT <= 0) {
+      if (G.wave > 0) {
+        pending.waves++
+        const g = Math.floor(SKY.waveGold * G.wave * (G.wingman ? SKY.wingmanMult : 1))
+        G.earned += g
+        G.hp = Math.min(G.maxHp, G.hp + G.maxHp * 0.3)
+        banner(t('waveClear', { g: fmt(g) }), 2.2)
+        play('s_level', 1.2)
+      }
+      waveT = 3.0
+      later(2.4, () => {
+        if (G.flying) nextWave()
+      })
+      toSpawn = -1
+    }
+  } else if (toSpawn < 0) toSpawn = 0
+  for (let i = foes.length - 1; i >= 0; i--) if (!foes[i].alive) foes.splice(i, 1)
+
+  // ── save gold now and then ──
+  flushT -= dt
+  if (flushT <= 0) {
+    flushT = 8
+    void flush()
+  }
+}
+let wavePending = false
+void wavePending
+
+function fireMissile() {
+  if (!G.flying) return
+  if (G.missiles <= 0) return
+  const target = G.locked ? lockTarget : null
+  const f = fwdOf(P.yaw, P.pitch)
+  const e = missilePool.next()
+  const m: Missile = { e, pos: Vector3.add(P.pos, V(0, -0.3, 0)), dir: f, target, life: 4.5, smokeT: 0 }
+  missiles.push(m)
+  G.missiles--
+  play('s_missile')
+}
+export const missileBtn = () => fireMissile()
+
+function hurt(d: number, crash = false) {
+  if (!G.flying) return
+  G.hp -= d
+  play(crash ? 's_boom' : 's_hit', 0.9 + Math.random() * 0.2)
+  if (G.hp <= 0) {
+    G.hp = 0
+    boom(P.pos, 4)
+    play('s_down')
+    banner(t('shotDown'), 4)
+    land(true)
+  }
+}
+
+function foeStep(f: Foe, dt: number) {
+  const toP = Vector3.subtract(P.pos, f.pos)
+  const dist = Vector3.length(toP)
+  // aim: chase the player (lead the shot a little); bosses cruise and turret-fire
+  const lead = Vector3.add(P.pos, Vector3.scale(fwdOf(P.yaw, P.pitch), Math.min(10, dist * 0.25)))
+  const want = Vector3.subtract(lead, f.pos)
+  f.wobble += dt
+  let wy = (Math.atan2(want.x, want.z) * 180) / Math.PI + (f.boss ? 0 : Math.sin(f.wobble * 0.7) * 25)
+  let wp = clamp((Math.atan2(want.y, Math.hypot(want.x, want.z)) * 180) / Math.PI, -30, 30)
+  if (dist < 6 && !f.boss) wy += 90   // break off, no collisions
+  const ey = edgeYaw(f.pos, f.yaw, 12)
+  if (ey !== null) wy = ey
+  const gy = groundY(f.pos.x, f.pos.z)
+  if (f.pos.y < gy + 6) wp = 25
+  if (f.pos.y > CEIL - 6) wp = -20
+  const turnRate = f.boss ? 25 : 52 + Math.min(40, G.wave * 2.5)
+  const dy = clamp(wrap(wy - f.yaw), -turnRate * dt, turnRate * dt)
+  f.yaw += dy
+  f.pitch += clamp(wp - f.pitch, -50 * dt, 50 * dt)
+  f.roll += clamp((-dy / Math.max(dt, 0.001)) * 0.6 - f.roll, -120 * dt, 120 * dt)
+  const fw = fwdOf(f.yaw, f.pitch)
+  f.pos = Vector3.add(f.pos, Vector3.scale(fw, f.speed * dt))
+  if (!owned(f.pos.x, f.pos.z)) {
+    f.pos = Vector3.subtract(f.pos, Vector3.scale(fw, f.speed * dt * 2))
+    f.yaw += 180
+  }
+  f.pos = V(f.pos.x, clamp(f.pos.y, gy + 2, CEIL), f.pos.z)
+  const tr = Transform.getMutable(f.e)
+  tr.position = f.pos
+  tr.rotation = rotOf(f.yaw, f.pitch, clamp(f.roll, -60, 60))
+  if (f.hp < f.max * 0.5) {
+    f.smokeT -= dt
+    if (f.smokeT <= 0) {
+      f.smokeT = 0.12
+      puff(Vector3.subtract(f.pos, Vector3.scale(fw, 1.2)), 0.5, 1.0, true)
+    }
+  }
+  // fire: bursts when the player sits in front of the nose (bosses: any direction, close)
+  f.fireT -= dt
+  const facing = offAngle(f.pos, fw, P.pos)
+  const canShoot = f.boss ? dist < 24 : facing < 12 && dist < 26
+  if (canShoot && f.fireT <= 0) {
+    f.burst++
+    f.fireT = f.burst % 5 === 0 ? 1.8 + Math.random() : 0.22
+    const hit = Math.random() < (f.boss ? 0.25 : 0.2 + Math.min(0.2, G.wave * 0.01))
+    const miss = V((Math.random() - 0.5) * 4, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 4)
+    tracer(Vector3.add(f.pos, Vector3.scale(fw, 1)), hit ? P.pos : Vector3.add(P.pos, miss), true)
+    if (hit) hurt(f.boss ? 4 : 2.5 + Math.min(4, G.wave * 0.15))
+  }
+}
+
+function missileStep(m: Missile, dt: number) {
+  m.life -= dt
+  if (m.target && m.target.alive) {
+    const want = Vector3.normalize(Vector3.subtract(m.target.pos, m.pos))
+    const k = Math.min(1, dt * 5)
+    m.dir = Vector3.normalize(Vector3.lerp(m.dir, want, k))
+  }
+  m.pos = Vector3.add(m.pos, Vector3.scale(m.dir, 26 * dt))
+  const tr = Transform.getMutable(m.e)
+  tr.position = m.pos
+  tr.rotation = Quaternion.lookRotation(m.dir)
+  tr.scale = V(1.4, 1.4, 1.4)
+  m.smokeT -= dt
+  if (m.smokeT <= 0) {
+    m.smokeT = 0.04
+    puff(Vector3.subtract(m.pos, Vector3.scale(m.dir, 0.5)), 0.3, 0.8)
+  }
+  for (const f of foes) {
+    if (!f.alive) continue
+    if (Vector3.distance(f.pos, m.pos) < (f.boss ? 3.2 : 1.8)) {
+      damageFoe(f, S.missileDmg)
+      boom(m.pos, 2)
+      m.life = 0
+      break
+    }
+  }
+  if (m.pos.y < groundY(m.pos.x, m.pos.z) || !owned(m.pos.x, m.pos.z)) m.life = 0
+  if (m.life <= 0) tr.position = HIDE
 }
 
 function step(dt: number) {
   for (let i = timers.length - 1; i >= 0; i--) {
     timers[i].t -= dt
     if (timers[i].t <= 0) {
-      const f = timers[i].fn
+      const fn = timers[i].fn
       timers.splice(i, 1)
-      f()
+      fn()
     }
   }
-  worldStep(dt)
   if (G.bannerT > 0) G.bannerT -= dt
-  for (const f of G.feed) f.t -= dt
-  G.feed = G.feed.filter((f) => f.t > 0)
-  const p = me()
-  G.height = Math.max(0, p.y)
-
-  // ── mining: tap a gold rock once (or hold SPACE / click) and keep mining while you stand there ──
-  const nv = nearestVein(p)
-  const reach = 3.8
-  G.nearVein = nv.i >= 0 && nv.d <= reach && p.y < veins[nv.i].y + 3
-  if (G.tapVein >= 0 && (flat(p, veins[G.tapVein].x, veins[G.tapVein].z) > reach + 1.2 || G.bag >= G.kit.cap)) G.tapVein = -1
-  const holding = (inputSystem.isPressed(InputAction.IA_POINTER) || inputSystem.isPressed(InputAction.IA_JUMP) || G.tapVein >= 0) && !G.rulesOpen && !G.langOpen && !G.shopOpen
-  G.mining = holding && G.nearVein && G.bag < G.kit.cap
-  atkT -= dt
-  if (G.mining && atkT <= 0) {
-    const cd = 0.35
-    atkT = cd
-    const nugget = Math.random() < NUGGET.chance
-    const gain = G.kit.rate * (1 + G.kit.rankBonus) * cd * (nugget ? NUGGET.mult : 1)
-    G.bag = Math.min(G.kit.cap, G.bag + gain)
-    mineRig.swing = 0.22
-    const v = veins[nv.i]
-    const hitAt = V(v.x + (p.x - v.x) * 0.25, v.y + 1.1 + Math.random() * 0.8, v.z + (p.z - v.z) * 0.25)
-    spark(hitAt)
-    coinFly(hitAt, bagPos(), 380)
-    play('g_mine', 0.9 + Math.random() * 0.25)
-    later(0.36, () => play('g_coin', 0.95 + Math.random() * 0.2))
-    if (nugget) {
-      floatText(V(hitAt.x, hitAt.y + 0.8, hitAt.z), t('nugget'), '#FFF06A', 2.2)
-      for (let i = 0; i < 6; i++) coinFly(hitAt, bagPos(), 420, i * 0.06)
-      play('g_tierup', 1.4)
-    }
-    if (G.bag >= G.kit.cap) {
-      play('g_full')
-      banner(t(myPlot() ? 'sackFullHome' : 'sackFullClaim'), 3)
-      G.tapVein = -1
-    }
+  if (!G.flying) {
+    // E on the runway = take off
+    if (!G.langOpen && !G.rulesOpen && !G.hangarOpen && inputSystem.isTriggered(InputAction.IA_PRIMARY, PointerEventType.PET_DOWN)) takeOff()
+    return
   }
-
-  // ── which ledge am I standing on? ──
-  let on = -1
-  if (p.y > 3) {
-    for (const d of PLOTS) {
-      if (onPlotAt(d, p)) {
-        on = d.id
-        break
-      }
-    }
+  flyStep(dt)
+  for (const f of foes) if (f.alive) foeStep(f, dt)
+  for (let i = missiles.length - 1; i >= 0; i--) {
+    missileStep(missiles[i], dt)
+    if (missiles[i].life <= 0) missiles.splice(i, 1)
   }
-  G.on = on
-  if (on !== lastOn) {
-    lastOn = on
-    if (on >= 0) {
-      G.panel = on
-      G.msg = ''
-      const h = G.homes.get(on)
-      if (h && h.mine) play('g_portal', 1.3)
-    } else if (G.panel >= 0 && G.panel !== -2) G.panel = -1
-  }
-  const home = myPlot()
-  const atHome = !!home && on === home.id
-  if (atHome) {
-    if (G.bag >= 1 && !G.depositing) void stash()
-    visitT -= dt
-    if (visitT <= 0 && G.home && G.home.hp < 100 && G.home.raidDmg < 100 - G.home.hp + 0.5 && !G.acting) {
-      visitT = 60
-      executeTask(async () => {
-        try {
-          applyFull(await api.visit(G.name))
-        } catch {}
-      })
-    }
-  } else visitT = 0
-
-  // ── the golden arrow: where to go next ──
-  const at = Transform.getMutable(arrow)
-  const bob = Math.sin(Date.now() / 300) * 0.4
-  const goUp = G.bag >= G.kit.cap * 0.999 || (G.bag >= 1 && !G.nearVein && p.y > 1.5)
-  let tgt: PlotDef | null = null
-  if (goUp) tgt = home ?? (G.guest ? null : bestFree())
-  if (G.rulesOpen || G.langOpen || (tgt && on === tgt.id)) at.position = HIDE
-  else if (tgt) {
-    at.position = V(tgt.x, Math.min(84, tgt.y + 6) + bob, tgt.z)
-    at.scale = V(1.8, 1.8, 1.8)
-  } else if (!G.nearVein && G.bag < G.kit.cap && nv.i >= 0) {
-    const v = veins[nv.i]
-    at.position = V(v.x, v.y + 4.2 + bob, v.z)
-    at.scale = V(1.2, 1.2, 1.2)
-  } else at.position = HIDE
-
-  godLook(p, dt, 0)
-  drawRig(mineRig, Math.min(BAGS.length - 1, G.kit.bag), 0, G.bag, G.kit.cap, dt, G.kit.tool ?? 0)
-
-  // ── presence ──
-  sendT -= dt
-  if (sendT <= 0 && G.id) {
-    sendT = 0.5
-    bus.emit('gb', { id: G.id, n: G.name, b: Math.floor(G.bag), c: G.kit.cap, t: G.kit.bag, w: 0, k: G.kit.tool ?? 0, m: G.mining ? 1 : 0 })
-  }
+  // wingman: someone else flying close by
+  G.wingman = false
   const now = Date.now()
-  for (const [id, r] of others) {
-    if (now - r.last > 6000) {
-      engine.removeEntityWithChildren(r.root)
-      others.delete(id)
-      continue
-    }
-    if (r.m && r.swing <= 0) r.swing = 0.22 + Math.random() * 0.1
-    drawRig(r, r.bagT < 0 ? 0 : r.bagT, r.wT < 0 ? 0 : r.wT, r.b, r.cap, dt, r.tk)
+  for (const [, o] of others) if (now - o.last < 1500 && Vector3.distance(o.to, P.pos) < 30) G.wingman = true
+}
+
+// ───────────────────────── server + presence ─────────────────────────
+async function connect() {
+  try {
+    const r = await api.enter(G.name)
+    G.guest = !!r.guest
+    G.bank = r.bank
+    G.ups = r.ups ?? { ...ZERO }
+    G.best = r.best
+    G.kills = r.kills
+    G.top = r.top ?? []
+    G.online = true
+    setPadJet(tierOf(G.ups))
+  } catch {
+    G.online = false
   }
 }
 
-// ───────────────────────── setup ─────────────────────────
 export function setupGame() {
-  mineRig = makeRig()
-  sparks = new Pool('models/fx_spark.glb', 8)
-  coins = new Pool('models/coin.glb', 30)
-  for (let i = 0; i < 6; i++) floats.push(text(HIDE, '', 1.4, '#FFD86A', { billboard: true, outline: '#2A1A00' }))
-  applyBoots(0)
-  onLang(() => refreshTexts())
-  refreshTexts()
-  setVeinHandler((i) => {
-    if (G.rulesOpen || G.langOpen) return
-    G.tapVein = i
-  })
-  setShopHandler(() => {
-    G.shopOpen = true
-    G.shopMsg = ''
-  })
-  setPlotHandler((id) => {
-    G.panel = id
-    G.msg = ''
-  })
-  setLiftHandler(() => {
-    const d = myPlot()
-    if (!d) return banner(t('claimFirst'), 3)
-    if (myLevel() < CLIFF.liftLevel) return banner(t('liftNeed'), 4)
-    play('g_portal')
-    void movePlayerTo({ newRelativePosition: plotDoor(d), cameraTarget: V(d.x, d.y + 2, d.z) })
-  })
-  bus.on('gb', (d: any) => {
+  jet = ent()
+  camE = ent(undefined, V(PAD.x, PAD.y + 3, PAD.z - 6))
+  lookE = ent(undefined, PAD)
+  VirtualCamera.create(camE, { lookAtEntity: lookE, defaultTransition: { transitionMode: VirtualCamera.Transition.Time(0.6) } })
+  lockE = ent('models/lock.glb')
+  Billboard.create(lockE, { billboardMode: BillboardMode.BM_ALL })
+  puffs = new Pool('models/puff.glb', 90)
+  smokes = new Pool('models/smoke.glb', 40)
+  booms = new Pool('models/boom.glb', 8)
+  tracers = new Pool('models/bullet.glb', 12)
+  etracers = new Pool('models/ebullet.glb', 16)
+  missilePool = new Pool('models/missile.glb', 8)
+  for (let i = 0; i < 6; i++) floats.push(text(HIDE, '', 2.4, '#FFD86A', { billboard: true, outline: '#2A1A00' }))
+  setFlyHandler(() => takeOff())
+  engine.addSystem(step)
+  // presence: other pilots' planes
+  bus.on('sp', (d: any) => {
     const id = String(d?.id ?? '').toLowerCase()
     if (!id || id === G.id) return
-    let r = others.get(id)
-    if (!r) {
-      r = makeRig(id)
-      others.set(id, r)
+    let o = others.get(id)
+    if (!o) {
+      const e = ent()
+      o = { e, tag: text(HIDE, String(d.n ?? 'Pilot').slice(0, 20), 1.2, '#9FE8FF', { billboard: true, outline: '#001020' }), pos: V(d.x, d.y, d.z), to: V(d.x, d.y, d.z), yaw: 0, pitch: 0, roll: 0, tier: -1, last: 0 }
+      others.set(id, o)
     }
-    r.last = Date.now()
-    r.b = Math.max(0, Number(d.b) || 0)
-    r.cap = Math.max(1, Number(d.c) || 30)
-    r.bagT = Math.max(0, Math.min(BAGS.length - 1, Number(d.t) || 0))
-    r.wT = Math.max(0, Math.min(ARMORY.length - 1, Number(d.w) || 0))
-    r.m = !!d.m
-    r.tk = Math.max(0, Math.min(TOOLS.length - 1, Number(d.k) || 0))
+    o.to = V(Number(d.x) || 0, Number(d.y) || 0, Number(d.z) || 0)
+    o.yaw = Number(d.a) || 0
+    o.pitch = Number(d.p) || 0
+    o.roll = Number(d.r) || 0
+    o.last = Date.now()
+    const tr = Math.max(0, Math.min(4, Number(d.t) || 0))
+    if (tr !== o.tier) {
+      o.tier = tr
+      GltfContainer.createOrReplace(o.e, { src: `models/jet_${tr}.glb`, visibleMeshesCollisionMask: 0, invisibleMeshesCollisionMask: 0 })
+    }
   })
-  // someone claimed / built / raided: refresh the village now
-  bus.on('gh', (d: any) => {
-    pollT = 99
-    const p = Number(d?.p)
-    if (d?.k === 'raid' && p >= 0) shakeHouse(p)
+  engine.addSystem((dt) => {
+    sendT -= dt
+    if (sendT <= 0 && G.id) {
+      sendT = 0.15
+      if (G.flying) bus.emit('sp', { id: G.id, n: G.name, x: +P.pos.x.toFixed(2), y: +P.pos.y.toFixed(2), z: +P.pos.z.toFixed(2), a: Math.round(P.yaw), p: Math.round(P.pitch), r: Math.round(P.roll), t: tier })
+    }
+    const now = Date.now()
+    for (const [id, o] of others) {
+      if (now - o.last > 2500) {
+        engine.removeEntity(o.e)
+        engine.removeEntity(o.tag)
+        others.delete(id)
+        continue
+      }
+      o.pos = Vector3.lerp(o.pos, o.to, Math.min(1, dt * 8))
+      const tr = Transform.getMutable(o.e)
+      tr.position = o.pos
+      tr.rotation = rotOf(o.yaw, o.pitch, o.roll)
+      tr.scale = V(1.2, 1.2, 1.2)
+      Transform.getMutable(o.tag).position = V(o.pos.x, o.pos.y + 1.6, o.pos.z)
+    }
   })
-
-  engine.addSystem(step)
+  // connect to the save server
+  let enterT = 0
+  let busy = false
   engine.addSystem((dt) => {
     if (!G.id) {
       const pl = getPlayer()
       if (pl) {
         G.id = pl.userId.toLowerCase()
-        G.name = (pl.name || 'Builder').slice(0, 32)
+        G.name = (pl.name || 'Pilot').slice(0, 32)
       }
     }
-    if (busy) return
-    if (!G.online) {
-      enterT -= dt
-      if (enterT <= 0 && G.id) {
-        enterT = 5
-        busy = true
-        executeTask(async () => {
-          void api.pingServer()
-          await connect()
-          busy = false
-        })
-      }
-      return
-    }
-    pollT += dt
-    if (pollT >= 6 && !G.depositing && !G.acting) {
-      pollT = 0
-      busy = true
-      executeTask(async () => {
-        try {
-          applyVillage(G.guest ? await api.publicState() : await api.myState())
-        } catch {}
-        busy = false
-      })
-    }
-  })
-  // E closes the rules / shop; near a vein SPACE mines instead of jumping
-  engine.addSystem(() => {
-    const e = inputSystem.isTriggered(InputAction.IA_PRIMARY, PointerEventType.PET_DOWN)
-    if (G.langOpen) return
-    if (G.rulesOpen) {
-      if (e) G.rulesOpen = false
-      return
-    }
-    if (e && G.shopOpen) G.shopOpen = false
-    const want: string = G.nearVein ? 'jump' : 'none'
-    if (want !== modState) {
-      modState = want
-      if (want === 'jump') InputModifier.createOrReplace(engine.PlayerEntity, { mode: InputModifier.Mode.Standard({ disableJump: true, disableDoubleJump: true, disableGliding: true }) })
-      else InputModifier.deleteFrom(engine.PlayerEntity)
-    }
+    if (G.online || busy || !G.id) return
+    enterT -= dt
+    if (enterT > 0) return
+    enterT = 6
+    busy = true
+    executeTask(async () => {
+      void api.pingServer()
+      await connect()
+      busy = false
+    })
   })
 }
-export { repairPerHp }
+export function bindPadJet(e: Entity) {
+  padJetRef = e
+}
+export { STATS, upCost }
+void LAYOUT
+void yawQ

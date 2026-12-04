@@ -1,8 +1,7 @@
 import { randomUUID } from 'crypto'
 import { PAY_SCHEMA } from './payments'
 import { RAID_SCHEMA } from './raid'
-import { BABEL_SCHEMA } from './babel'
-import { CLIFF_SCHEMA } from './cliff'
+import { SKY_SCHEMA } from './sky'
 import { PROGRESS_SCHEMA, trackRun } from './progress'
 import { CASINO_SCHEMA } from './casino/casino'
 import { FUSION_SCHEMA, codexOf } from './fusion'
@@ -60,7 +59,7 @@ ALTER TABLE runs ADD COLUMN IF NOT EXISTS checkpoint_at TIMESTAMPTZ;
 `
 
 export async function migrate(db: Sql) {
-  for (const stmt of (SCHEMA + ';' + PAY_SCHEMA + ';' + RAID_SCHEMA + ';' + PROGRESS_SCHEMA + ';' + CASINO_SCHEMA + ';' + FUSION_SCHEMA + ';' + PET_SCHEMA + ';' + BABEL_SCHEMA + ';' + CLIFF_SCHEMA).split(';').map((s) => s.trim()).filter(Boolean)) await db.query(stmt)
+  for (const stmt of (SCHEMA + ';' + PAY_SCHEMA + ';' + RAID_SCHEMA + ';' + PROGRESS_SCHEMA + ';' + CASINO_SCHEMA + ';' + FUSION_SCHEMA + ';' + PET_SCHEMA + ';' + SKY_SCHEMA).split(';').map((s) => s.trim()).filter(Boolean)) await db.query(stmt)
 }
 
 export type Profile = {

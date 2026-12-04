@@ -76,13 +76,13 @@ export function buildGodLounge() {
 
   // ── NORTH: the sealed gate to the Land of the Gods ──
   spin('models/god_portal_fx.glb', V(GATE.x, LY + 0.9 + 4.7, GATE.z), V(0, 0, 1), 18)
-  text(V(GATE.x, LY + 14.9, GATE.z - 0.6), 'WOW - LAND OF THE GODS', 6, '#FFE9A8', { rot: FACE.south, outline: '#3A2400' })
-  text(V(GATE.x, LY + 14.0, GATE.z - 0.6), landOfGodsOpen() ? '-29,130  ·  mine bitcoin under the eyes of a god · raise the Tower of Babel' : 'OPENS 11/29  ·  -29,130  ·  mine bitcoin under the eyes of a god', 2.2, '#FFF6D8', { rot: FACE.south, outline: '#2A1A00' })
-  const sealT = text(V(GATE.x, LY + 1.75, GATE.z - 5.3), landOfGodsOpen() ? '✦ THE GATE IS OPEN ✦\nwalk up or click to enter' : '⛓ SEALED ⛓\nWOW - LAND OF THE GODS opens 11/29', 2.6, '#FF9A6A', { rot: FACE.south, outline: '#2A0800' })
+  text(V(GATE.x, LY + 14.9, GATE.z - 0.6), 'WOW SKY ACES', 6, '#FFE9A8', { rot: FACE.south, outline: '#3A2400' })
+  text(V(GATE.x, LY + 14.0, GATE.z - 0.6), landOfGodsOpen() ? '-29,130  ·  dogfight AI fighters · upgrade your jet' : 'OPENS 11/29  ·  -29,130  ·  mine bitcoin under the eyes of a god', 2.2, '#FFF6D8', { rot: FACE.south, outline: '#2A1A00' })
+  const sealT = text(V(GATE.x, LY + 1.75, GATE.z - 5.3), landOfGodsOpen() ? '✦ THE GATE IS OPEN ✦\nwalk up or click to fly' : '⛓ SEALED ⛓\nWOW - LAND OF THE GODS opens 11/29', 2.6, '#FF9A6A', { rot: FACE.south, outline: '#2A0800' })
   bob(sealT, 0.08, 2600)
   const gateHit = hitbox(V(GATE.x, LY + 5.6, GATE.z - 0.9), V(9, 10, 0.6))
   pointerEventsSystem.onPointerDown(
-    { entity: gateHit, opts: { button: InputAction.IA_POINTER, hoverText: 'Enter WOW - Land of the Gods (-29,130)', maxDistance: 14 } },
+    { entity: gateHit, opts: { button: InputAction.IA_POINTER, hoverText: 'Fly to WOW Sky Aces (-29,130)', maxDistance: 14 } },
     () => {
       if (landOfGodsOpen()) {
         if (!WARP.on) startWarp('land')

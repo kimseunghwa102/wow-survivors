@@ -2,8 +2,8 @@
   "ecs7": true,
   "runtimeVersion": "7",
   "display": {
-    "title": "WOW — Land of the Gods: Sky Village",
-    "description": "Mine gold, climb the misty stone pillars and claim one of only 49 ledges as your home. Ore turns into gold in your own home — build it up from a Tent to a Temple of the Gods. Homes crumble if you don't visit, rivals can raid you once a day, so set traps and cannons. English · Español · 日本語 · 한국어 · 中文. Gold is shared with WOW Nightswarm. Created by @bitcoinisnotall on X.",
+    "title": "WOW Sky Aces",
+    "description": "Take off from the island runway and dogfight AI fighters over a pixel-art archipelago. Guns fire on their own — hold an enemy in the sight to LOCK and fire homing missiles. Clear waves (a bomber every 5th), earn gold and upgrade engine, guns, missiles, armor and lock-on until your plane evolves into the Sky God. English · Español · 日本語 · 한국어 · 中文. Gold is shared with WOW Nightswarm. Created by @bitcoinisnotall on X.",
     "navmapThumbnail": "images/thumbnail.jpg"
   },
   "owner": "",
@@ -14,10 +14,10 @@
   "main": "bin/index.js",
   "tags": [
     "game",
-    "mining",
-    "co-op",
-    "social",
-    "tower"
+    "flight",
+    "shooter",
+    "arcade",
+    "multiplayer"
   ],
   "scene": {
     "parcels": [
@@ -49,26 +49,26 @@
   },
   "spawnPoints": [
     {
-      "name": "arrival",
+      "name": "runway",
       "default": true,
       "position": {
         "x": [
-          10,
-          12
+          10.5,
+          11.5
         ],
         "y": [
-          0,
-          0
+          1.2,
+          1.2
         ],
         "z": [
-          9.5,
-          11.5
+          15.5,
+          16.5
         ]
       },
       "cameraTarget": {
-        "x": 45,
-        "y": 30,
-        "z": 0
+        "x": 8,
+        "y": 2,
+        "z": 12.5
       }
     }
   ],

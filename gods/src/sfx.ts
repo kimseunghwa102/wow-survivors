@@ -1,10 +1,8 @@
 import { engine, Entity, Transform, AudioSource } from '@dcl/sdk/ecs'
 
-export type Sfx = 'g_mine' | 'g_coin' | 'g_offer' | 'g_rise' | 'g_tierup' | 'g_heart' | 'g_gaze' | 'g_grab' | 'g_devour' | 'g_full' | 'g_portal'
-const VOL: Record<Sfx, number> = {
-  g_mine: 0.55, g_coin: 0.35, g_offer: 0.9, g_rise: 1, g_tierup: 1, g_heart: 0.95, g_gaze: 0.9, g_grab: 1, g_devour: 1, g_full: 0.7, g_portal: 0.8
-}
-const GAP: Partial<Record<Sfx, number>> = { g_mine: 0.09, g_coin: 0.06 }
+export type Sfx = 's_gun' | 's_missile' | 's_boom' | 's_hit' | 's_lock' | 's_locked' | 's_coin' | 's_level' | 's_wave' | 's_alarm' | 's_down'
+const VOL: Record<Sfx, number> = { s_gun: 0.35, s_missile: 0.8, s_boom: 0.9, s_hit: 0.7, s_lock: 0.3, s_locked: 0.6, s_coin: 0.5, s_level: 0.9, s_wave: 0.8, s_alarm: 0.5, s_down: 1 }
+const GAP: Partial<Record<Sfx, number>> = { s_gun: 0.07, s_hit: 0.12, s_lock: 0.18, s_boom: 0.08, s_alarm: 0.7 }
 const chans = new Map<Sfx, Entity>()
 const last = new Map<Sfx, number>()
 let clock = 0
@@ -19,12 +17,11 @@ export function setupSfx() {
   }
   music = engine.addEntity()
   Transform.create(music)
-  AudioSource.create(music, { audioClipUrl: 'sounds/g_music.mp3', playing: true, loop: true, volume: 0.5, global: true })
+  AudioSource.create(music, { audioClipUrl: 'sounds/s_music.mp3', playing: true, loop: true, volume: 0.35, global: true })
   engine.addSystem((dt) => {
     clock += dt
   })
 }
-
 export function play(k: Sfx, pitch = 1) {
   if (clock - (last.get(k) ?? -9) < (GAP[k] ?? 0)) return
   last.set(k, clock)
@@ -32,8 +29,4 @@ export function play(k: Sfx, pitch = 1) {
   if (!e) return
   AudioSource.getMutable(e).pitch = pitch
   AudioSource.playSound(e, `sounds/${k}.wav`, true)
-}
-
-export function musicLevel(v: number) {
-  if (music) AudioSource.getMutable(music).volume = v
 }

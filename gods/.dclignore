@@ -7,12 +7,3 @@ tsconfig.json
 *.md
 blender
 package-lock.json
-models/tower
-models/ramp_*.glb
-models/altar.glb
-models/podium.glb
-models/scaffold.glb
-models/crown.glb
-models/chest.glb
-models/fx_pillar.glb
-images/howto_build.png
