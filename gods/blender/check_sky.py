@@ -7,7 +7,7 @@ import sky_layout as L
 MODELS = os.path.join(HERE, '..', 'models')
 bad = 0
 n = 0
-for name in ('terrain', 'nature', 'walls'):
+for name in ('plaza', 'walls'):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=os.path.join(MODELS, name + '.glb'))
     for o in bpy.data.objects:

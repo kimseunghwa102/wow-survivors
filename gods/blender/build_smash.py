@@ -1,0 +1,967 @@
+"""
+WOW BUILDING BREAKER — every model for the estate (-29,130). Run: python3 gods/blender/build_smash.py [part ...]
+  plaza.glb          paved temple-town plaza, the arena ring, sakura, lanterns, houses, shrine, pond, gate
+  walls.glb          sealed box: painted far city + snowy mountain on every edge, sky ceiling (single-sided, inward)
+  b{t}_{k}.glb       floor k of building type t (origin = floor bottom centre), five types
+  debris_{m}.glb     a broken chunk per material
+  sword_{0..4}.glb   the blade in the player's hand (grip at origin, blade along +y)
+  slash.glb spark.glb dust.glb
+"""
+import os, sys, math
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+GODS = os.path.abspath(os.path.join(HERE, '..'))
+REPO = os.path.abspath(os.path.join(GODS, '..'))
+sys.path.insert(0, os.path.join(REPO, 'blender'))
+sys.path.insert(0, HERE)
+import bpy  # noqa
+import common as C  # noqa
+from common import Mats, Builder, export, tri_count  # noqa
+import sky_layout as L  # noqa
+from scipy.ndimage import zoom as nd_zoom, gaussian_filter  # noqa
+
+C.TEX_DIR = os.path.join(HERE, 'textures')
+C.MODELS = os.path.join(GODS, 'models')
+IMAGES = os.path.join(GODS, 'images')
+os.makedirs(C.TEX_DIR, exist_ok=True)
+REPORT = {}
+BUILDINGS = []   # filled by build_buildings: per type, list of floor heights (written to src/buildings.ts)
+
+
+def scene():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    return Mats()
+
+
+def finish(name):
+    out = os.path.join(C.MODELS, f'{name}.glb')
+    export(out)
+    REPORT[name] = {'tris': tri_count(), 'kb': os.path.getsize(out) // 1024}
+    print(f'  {name}: {REPORT[name]}')
+
+
+def tpath(n):
+    return os.path.join(C.TEX_DIR, n)
+
+
+def smoothstep(a, b, x):
+    t = np.clip((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def noise2(h, w, cell, seed):
+    rng = np.random.default_rng(seed)
+    gh_, gw = max(2, int(h / cell) + 3), max(2, int(w / cell) + 3)
+    g = rng.random((gh_, gw))
+    z = nd_zoom(g, (h / (gh_ - 3), w / (gw - 3)), order=3)
+    return np.clip(z[:h, :w], 0, 1)
+
+
+def fbm2(h, w, cell, seed, o=4):
+    t = np.zeros((h, w))
+    amp, n = 0.5, 0
+    for k in range(o):
+        t += amp * noise2(h, w, max(2, cell / (2 ** k)), seed + k * 13)
+        n += amp
+        amp *= 0.5
+    return t / n
+
+
+def tileable(t):
+    n = t.shape[0]
+    w = np.minimum(np.arange(n), n - np.arange(n)) / (n / 2)
+    wx, wy = np.meshgrid(w, w)
+    r = np.roll(np.roll(t, n // 2, 0), n // 2, 1)
+    k = np.minimum(wx, wy) ** 0.5
+    return t * k + r * (1 - k)
+
+
+def save_tex(name, arr, q=88):
+    out = tpath(name)
+    Image.fromarray((np.clip(arr, 0, 1) * 255).astype(np.uint8)).save(out, quality=q)
+    return out
+
+
+def unlit(M, name, tex):
+    M.add(name, '#ffffff', rough=1.0, tex=tex, emit_tex=True, strength=1.0)
+    m = M.m[name]
+    nt = m.node_tree
+    bsdf = nt.nodes.get('Principled BSDF')
+    for lk in list(nt.links):
+        if lk.to_socket == bsdf.inputs['Base Color']:
+            nt.links.remove(lk)
+    bsdf.inputs['Base Color'].default_value = (0, 0, 0, 1)
+    bsdf.inputs['Specular IOR Level'].default_value = 0.0
+    M.tile[name] = None
+    return name
+
+
+# ───────────────────────── textures (photo-ish, procedural, tileable) ─────────────────────────
+def tex_pavement():
+    n = 512
+    a = tileable(fbm2(n, n, 60, 1))
+    b = tileable(fbm2(n, n, 8, 2))
+    base = np.array((0.60, 0.58, 0.55))[None, None, :] * (0.82 + 0.25 * a[..., None]) * (0.9 + 0.15 * b[..., None])
+    rng = np.random.default_rng(3)
+    k = 4                                    # 4 x 4 slabs per tile
+    s = n // k
+    for i in range(k):
+        for j in range(k):
+            base[i * s:(i + 1) * s, j * s:(j + 1) * s] *= 0.9 + 0.18 * rng.random()
+    for i in range(k + 1):
+        base[max(0, i * s - 2):i * s + 2, :] *= 0.55
+        base[:, max(0, i * s - 2):i * s + 2] *= 0.55
+    return save_tex('pave.jpg', base)
+
+
+def tex_grass():
+    n = 512
+    a = tileable(fbm2(n, n, 40, 11))
+    b = tileable(fbm2(n, n, 4, 12))
+    g = np.array((0.30, 0.48, 0.18))[None, None, :] * (0.75 + 0.35 * a[..., None]) * (0.85 + 0.3 * b[..., None])
+    return save_tex('grass.jpg', g)
+
+
+def tex_plaster():
+    n = 256
+    a = tileable(fbm2(n, n, 30, 21))
+    b = tileable(fbm2(n, n, 3, 22))
+    p = np.array((0.93, 0.91, 0.86))[None, None, :] * (0.9 + 0.1 * a[..., None]) * (0.95 + 0.07 * b[..., None])
+    return save_tex('plaster.jpg', p)
+
+
+def tex_wood():
+    n = 256
+    a = tileable(fbm2(n, n, 40, 31))
+    yy, xx = np.mgrid[0:n, 0:n] / n
+    grain = 0.5 + 0.5 * np.sin((xx * 40 + a * 6) * 2 * np.pi / 4)
+    w = np.array((0.42, 0.26, 0.15))[None, None, :] * (0.75 + 0.35 * grain[..., None])
+    return save_tex('wood.jpg', w)
+
+
+def tex_tile():
+    """dark clay roof tiles in rows"""
+    n = 256
+    a = tileable(fbm2(n, n, 20, 41))
+    yy, xx = np.mgrid[0:n, 0:n]
+    row = (yy // 16) % 2
+    cx = ((xx + row * 8) % 16) / 16
+    bump = 0.65 + 0.35 * np.sin(cx * np.pi)
+    edge = (yy % 16) < 2
+    t = np.array((0.24, 0.26, 0.29))[None, None, :] * (bump[..., None] * (0.85 + 0.25 * a[..., None]))
+    t[edge] *= 0.5
+    return save_tex('rooftile.jpg', t)
+
+
+def tex_brick():
+    n = 256
+    a = tileable(fbm2(n, n, 16, 51))
+    yy, xx = np.mgrid[0:n, 0:n]
+    rh, rw = 16, 32
+    row = yy // rh
+    off = (row % 2) * (rw // 2)
+    rng = np.random.default_rng(5)
+    shade = rng.random((n // rh + 1, n // rw + 2))
+    col = np.array((0.55, 0.25, 0.17))[None, None, :] * (0.8 + 0.35 * shade[row, (xx + off) // rw][..., None]) * (0.85 + 0.25 * a[..., None])
+    mortar = ((yy % rh) < 2) | (((xx + off) % rw) < 2)
+    col[mortar] = np.array((0.72, 0.70, 0.66))
+    return save_tex('brick.jpg', col)
+
+
+def tex_stone():
+    n = 256
+    a = tileable(fbm2(n, n, 24, 61))
+    b = tileable(fbm2(n, n, 4, 62))
+    yy, xx = np.mgrid[0:n, 0:n]
+    rh = 32
+    row = yy // rh
+    off = (row % 2) * 24
+    rng = np.random.default_rng(6)
+    shade = rng.random((n // rh + 1, n // 48 + 3))
+    col = np.array((0.58, 0.55, 0.50))[None, None, :] * (0.78 + 0.3 * shade[row, (xx + off) // 48][..., None]) * (0.85 + 0.2 * a[..., None]) * (0.92 + 0.12 * b[..., None])
+    joint = ((yy % rh) < 3) | (((xx + off) % 48) < 3)
+    col[joint] *= 0.5
+    return save_tex('stone.jpg', col)
+
+
+def tex_concrete():
+    n = 256
+    a = tileable(fbm2(n, n, 30, 71))
+    b = tileable(fbm2(n, n, 3, 72))
+    return save_tex('concrete.jpg', np.array((0.68, 0.67, 0.65))[None, None, :] * (0.85 + 0.2 * a[..., None]) * (0.93 + 0.1 * b[..., None]))
+
+
+def tex_bark():
+    n = 128
+    a = tileable(fbm2(n, n, 6, 81))
+    yy, xx = np.mgrid[0:n, 0:n] / n
+    s = 0.5 + 0.5 * np.sin((xx * 9 + a * 2) * 2 * np.pi)
+    return save_tex('bark.jpg', np.array((0.25, 0.17, 0.13))[None, None, :] * (0.7 + 0.4 * s[..., None]))
+
+
+def tex_blossom():
+    n = 256
+    a = tileable(fbm2(n, n, 10, 91))
+    b = tileable(fbm2(n, n, 2.5, 92))
+    pink = np.array((0.98, 0.74, 0.84))[None, None, :] * (0.85 + 0.2 * a[..., None])
+    white = np.array((1.0, 0.92, 0.95))
+    k = smoothstep(0.55, 0.75, b)[..., None]
+    c = pink * (1 - k) + white * k
+    d = smoothstep(0.2, 0.32, a)[..., None]
+    c = c * (0.75 + 0.25 * d)
+    return save_tex('blossom.jpg', c)
+
+
+def bake_backdrop():
+    """the far world on the walls (v = y / WALL_TOP, u tiles every 96 m): sky, a snowy cone mountain, low hills with
+    sakura, a dense far city. Opaque."""
+    W, H = 2048, 1024
+    T = L.WALL_TOP
+    ys = T * (1 - (np.arange(H) + 0.5) / H)
+    Y = np.repeat(ys[:, None], W, 1)
+    u = np.arange(W) / W
+    sky_lo, sky_hi = np.array((0.80, 0.89, 0.97)), np.array((0.33, 0.58, 0.92))
+    t = np.clip((Y - 6) / (T - 6), 0, 1)[..., None] ** 0.75
+    img = sky_lo * (1 - t) + sky_hi * t
+    tex = fbm2(H, W, 50, 5)
+    tex2 = fbm2(H, W, 10, 7)
+    # a big snowy cone (twice around the box) + a far range
+    def cone(cx, h, w):
+        d = np.abs(((u - cx + 0.5) % 1.0) - 0.5) * 96
+        return np.maximum(0, h - d * (h / w)) + 0.6 * np.sin(u * 2 * np.pi * 37) * (d < w)
+    far = 14 + 6 * (0.5 + 0.5 * np.sin(2 * np.pi * (3 * u + 0.2))) + 3 * np.sin(2 * np.pi * (7 * u))
+    prof = np.maximum.reduce([far, cone(0.25, 46, 40), cone(0.72, 38, 34)])
+    inside = Y <= prof[None, :]
+    sm = gaussian_filter(np.concatenate([prof, prof, prof]), 18)[W:2 * W]
+    lit = np.clip(0.85 - np.gradient(sm) * W / 96 * 0.5, 0.55, 1.1)[None, :] * (0.9 + 0.15 * tex)
+    rock = np.array((0.46, 0.52, 0.62))[None, None, :] * lit[..., None]
+    snowline = prof[None, :] - (6 + 10 * tex)
+    snow = np.array((0.95, 0.97, 1.0))[None, None, :] * np.clip(lit * 1.02, 0.7, 1.05)[..., None]
+    c = np.where((Y > snowline)[..., None] & (Y > 22)[..., None], snow, rock)
+    c = c * 0.62 + img * 0.38                       # haze
+    img[inside] = c[inside]
+    # sakura hills
+    hills = 9 + 2.5 * np.sin(2 * np.pi * (2 * u + 0.4)) + 1.5 * np.sin(2 * np.pi * (5 * u + 0.1)) + 0.8 * tex2[0]
+    hin = Y <= hills[None, :]
+    hc = np.where((tex2 > 0.52)[..., None], np.array((0.93, 0.70, 0.80))[None, None, :], np.array((0.30, 0.44, 0.30))[None, None, :])
+    hc = hc * (0.85 + 0.2 * tex[..., None]) * 0.85 + img * 0.15
+    img[hin] = hc[hin]
+    # the far city: rows of boxes with lit windows
+    rng = np.random.default_rng(9)
+    x = 0
+    while x < W:
+        w = int(14 + rng.random() * 40)
+        h = 3 + rng.random() ** 2 * 13
+        col = np.array((0.52, 0.58, 0.68)) * (0.75 + 0.35 * rng.random())
+        x1 = min(W, x + w)
+        rows = ys <= h
+        block = np.zeros((rows.sum(), x1 - x, 3)) + col
+        # windows
+        rr = np.arange(rows.sum())
+        cc = np.arange(x1 - x)
+        win = ((rr[:, None] % 6) < 3) & ((cc[None, :] % 5) < 2) & (rr[:, None] > 2)
+        block[win] = block[win] * 0.7 + np.array((0.95, 0.95, 0.85)) * 0.3
+        img[rows, x:x1] = block * 0.8 + img[rows, x:x1] * 0.2
+        x = x1 + int(rng.random() * 4)
+    return save_tex('backdrop.jpg', img, 90)
+
+
+def bake_sky():
+    W, H = 640, 896
+    c = fbm2(H, W, 140, 61)
+    d = fbm2(H, W, 30, 63)
+    cl = smoothstep(0.55, 0.8, c * 0.75 + d * 0.25)
+    sky = np.array((0.33, 0.58, 0.92))
+    img = sky[None, None, :] * (1 - cl[..., None] * 0.7) + np.array((0.97, 0.98, 1.0))[None, None, :] * cl[..., None] * 0.7
+    return save_tex('sky.jpg', img, 90)
+
+
+def common_mats(M):
+    """the shared material set for buildings and the plaza"""
+    M.add('pave', '#ffffff', rough=0.9, tex=tex_pavement(), tile=4.0)
+    M.add('grass', '#ffffff', rough=0.95, tex=tex_grass(), tile=4.0)
+    M.add('plaster', '#ffffff', rough=0.9, tex=tex_plaster(), tile=3.0)
+    M.add('wood', '#ffffff', rough=0.75, tex=tex_wood(), tile=2.0)
+    M.add('rooftile', '#ffffff', rough=0.6, tex=tex_tile(), tile=1.6)
+    M.add('brick', '#ffffff', rough=0.9, tex=tex_brick(), tile=2.4)
+    M.add('stone', '#ffffff', rough=0.9, tex=tex_stone(), tile=3.0)
+    M.add('concrete', '#ffffff', rough=0.85, tex=tex_concrete(), tile=3.0)
+    M.add('bark', '#ffffff', rough=0.95, tex=tex_bark(), tile=1.0)
+    M.add('blossom', '#ffffff', rough=0.9, tex=tex_blossom(), tile=1.5)
+    M.add('red', '#B8281E', rough=0.45, metal=0.05)
+    M.add('darkwood', '#3A2418', rough=0.7)
+    M.add('gold', '#D4A63A', rough=0.3, metal=0.9)
+    M.add('copper', '#4E9A86', rough=0.5, metal=0.4)
+    M.add('glass', '#24445E', rough=0.05, metal=0.8)
+    M.add('steel', '#7A828C', rough=0.35, metal=0.85)
+    M.add('window', '#FFE4A0', emit='#FFD27A', strength=1.4)
+    M.add('paper', '#F4EEDC', emit='#FFF2D0', strength=0.4)
+    M.add('water', '#1F5E7A', rough=0.05, metal=0.3)
+    M.add('dark', '#1C1E22', rough=0.8)
+
+
+# ───────────────────────── shape helpers ─────────────────────────
+def frustum(B, x, y, z, w0, d0, w1, d1, h, m):
+    """a box tapering from w0 x d0 (bottom) to w1 x d1 (top)"""
+    vs = [(x - w0 / 2, y, z - d0 / 2), (x + w0 / 2, y, z - d0 / 2), (x + w0 / 2, y, z + d0 / 2), (x - w0 / 2, y, z + d0 / 2),
+          (x - w1 / 2, y + h, z - d1 / 2), (x + w1 / 2, y + h, z - d1 / 2), (x + w1 / 2, y + h, z + d1 / 2), (x - w1 / 2, y + h, z + d1 / 2)]
+    fs = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]]
+    B.faces(B.a(m), vs, fs)
+
+
+def eave_roof(B, y, w, overhang, rise, m, under='darkwood', lift=0.35, segs=4):
+    """a temple roof: hipped, flared, corners turned up. y = base of the roof, w = the wall width"""
+    W = w / 2 + overhang
+    rings = []
+    for k in range(segs + 1):
+        t = k / segs
+        hw = W * (1 - t) + (w / 2 * 0.55) * t
+        yy = y + rise * (t ** 0.7)
+        rings.append((hw, yy))
+    vs, fs = [], []
+    npts = 4 * 6
+    for (hw, yy) in rings:
+        for side in range(4):
+            for q in range(6):
+                s = -1 + 2 * q / 6
+                px, pz = [(s * hw, -hw), (hw, s * hw), (-s * hw, hw), (-hw, -s * hw)][side]
+                corner = abs(s) ** 6 if q else 1.0
+                vs.append((px, yy + lift * corner * (1 if yy == rings[0][1] else 0.4), pz))
+    for k in range(segs):
+        for i in range(npts):
+            a0, a1 = k * npts + i, k * npts + (i + 1) % npts
+            fs.append([a0, a1, a1 + npts, a0 + npts])
+    top = len(vs)
+    hw, yy = rings[-1]
+    vs.append((0, yy + 0.1, 0))
+    for i in range(npts):
+        fs.append([segs * npts + i, segs * npts + (i + 1) % npts, top])
+    B.faces(B.a(m), vs, fs, smooth=True)
+    # the underside
+    us = [(-W, y + 0.02, -W), (W, y + 0.02, -W), (W, y + 0.02, W), (-W, y + 0.02, W)]
+    B.faces(B.a(under), us, [[0, 1, 2, 3]])
+
+
+def window_grid(B, x, y, z, w, h, face, nx_, ny_, m='glass', frame='steel', inset=0.04, fw=0.06):
+    """a grid of windows on one face of a box (face: 'n','s','e','w'), x,y,z = face centre bottom"""
+    cw, ch = w / nx_, h / ny_
+    for i in range(nx_):
+        for j in range(ny_):
+            u = -w / 2 + (i + 0.5) * cw
+            v = y + (j + 0.5) * ch
+            gw, gh = cw - fw * 2, ch - fw * 2
+            if face in ('n', 's'):
+                zz = z + (inset if face == 'n' else -inset)
+                B.box(x + u, v, zz, gw, gh, 0.02, m)
+                B.box(x + u, v, zz + (0.01 if face == 'n' else -0.01), cw, fw, 0.03, frame)
+            else:
+                xx = x + (inset if face == 'e' else -inset)
+                B.box(xx, v, z + u, 0.02, gh, gw, m)
+                B.box(xx + (0.01 if face == 'e' else -0.01), v, z + u, 0.03, fw, cw, frame)
+
+
+def four_faces(fn, x, z, w, d):
+    fn('s', x, z - d / 2, w)
+    fn('n', x, z + d / 2, w)
+    fn('w', x - w / 2, z, d)
+    fn('e', x + w / 2, z, d)
+
+
+# ───────────────────────── the five buildings ─────────────────────────
+def floor_pagoda(B, k, n):
+    w = 9.0 - k * 0.65
+    h = 3.6
+    B.box2(-w / 2 * 0.86, 0, -w / 2 * 0.86, w / 2 * 0.86, h * 0.62, w / 2 * 0.86, 'plaster')
+    # vermilion posts + rails
+    c = w / 2 * 0.86
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            B.box(sx * c, h * 0.31, sz * c, 0.32, h * 0.62, 0.32, 'red')
+    for f in ('n', 's', 'e', 'w'):
+        for q in (-1, 1):
+            pos = q * c * 0.45
+            if f in ('n', 's'):
+                zz = c * (1 if f == 'n' else -1)
+                B.box(pos, h * 0.31, zz, 0.2, h * 0.62, 0.22, 'red')
+                B.box(0, h * 0.32, zz + (0.05 if f == 'n' else -0.05), c * 0.62, h * 0.36, 0.05, 'paper')
+                B.box(0, h * 0.32, zz + (0.08 if f == 'n' else -0.08), c * 0.64, 0.06, 0.04, 'darkwood')
+            else:
+                xx = c * (1 if f == 'e' else -1)
+                B.box(xx, h * 0.31, pos, 0.22, h * 0.62, 0.2, 'red')
+                B.box(xx + (0.05 if f == 'e' else -0.05), h * 0.32, 0, 0.05, h * 0.36, c * 0.62, 'paper')
+                B.box(xx + (0.08 if f == 'e' else -0.08), h * 0.32, 0, 0.04, 0.06, c * 0.64, 'darkwood')
+    # balcony ring
+    B.box2(-c - 0.4, h * 0.62, -c - 0.4, c + 0.4, h * 0.66, c + 0.4, 'darkwood')
+    eave_roof(B, h * 0.66, w * 0.86, 1.4, h * 0.34 if k < n - 1 else 1.6, 'rooftile')
+    if k == n - 1:     # the spire
+        y = h * 0.66 + 1.6
+        B.cyl(0, y, 0, 0.12, 3.4, 'gold', seg=8)
+        for r in range(6):
+            B.cyl(0, y + 0.5 + r * 0.42, 0, 0.42 - r * 0.04, 0.08, 'gold', seg=12)
+        B.sphere(0, y + 3.5, 0, 0.22, 'gold', lon=10, lat=6)
+    return h
+
+
+def floor_apartment(B, k, n):
+    w, h = 8.6, 3.0
+    B.box2(-w / 2, 0, -w / 2, w / 2, h, w / 2, 'brick' if k > 0 else 'concrete')
+    B.box2(-w / 2 - 0.05, h - 0.2, -w / 2 - 0.05, w / 2 + 0.05, h, w / 2 + 0.05, 'concrete')
+    for f in ('n', 's', 'e', 'w'):
+        if f in ('n', 's'):
+            zz = (w / 2) * (1 if f == 'n' else -1)
+            window_grid(B, 0, 0.8, zz, w * 0.85, 1.5, f, 3, 1, 'glass', 'concrete')
+            if k > 0 and f == 's':     # balconies
+                for i in (-1, 1):
+                    B.box(i * w * 0.28, 0.35, zz - 0.55, 2.0, 0.12, 1.1, 'concrete')
+                    B.box(i * w * 0.28, 0.75, zz - 1.08, 2.0, 0.7, 0.04, 'steel')
+            if f == 'n' and k > 0:     # AC units
+                B.box(w * 0.3, 0.5, zz + 0.25, 0.8, 0.55, 0.4, 'concrete')
+        else:
+            xx = (w / 2) * (1 if f == 'e' else -1)
+            window_grid(B, xx, 0.8, 0, w * 0.85, 1.5, f, 3, 1, 'glass', 'concrete')
+    if k == 0:
+        B.box(0, 1.1, -w / 2 - 0.05, 1.4, 2.2, 0.1, 'glass')
+        B.box(0, 2.4, -w / 2 - 0.6, 2.6, 0.12, 1.2, 'concrete')
+    if k == n - 1:
+        B.box2(-w / 2, h, -w / 2, w / 2, h + 0.6, -w / 2 + 0.25, 'brick')
+        B.box2(-w / 2, h, w / 2 - 0.25, w / 2, h + 0.6, w / 2, 'brick')
+        B.cyl(1.8, h, 1.5, 1.0, 2.2, 'steel', seg=12)
+        B.box(-2.0, h + 0.6, -1.5, 1.4, 1.2, 1.4, 'concrete')
+    return h
+
+
+def floor_office(B, k, n):
+    w, h = 8.0, 3.2
+    B.box2(-w / 2, 0, -w / 2, w / 2, 0.45, w / 2, 'concrete')
+    B.box2(-w / 2 + 0.1, 0.45, -w / 2 + 0.1, w / 2 - 0.1, h, w / 2 - 0.1, 'glass')
+    for f in ('n', 's', 'e', 'w'):
+        for i in range(9):
+            u = -w / 2 + i * w / 8
+            if f in ('n', 's'):
+                zz = (w / 2 - 0.08) * (1 if f == 'n' else -1)
+                B.box(u, h / 2 + 0.2, zz, 0.08, h - 0.4, 0.1, 'steel')
+            else:
+                xx = (w / 2 - 0.08) * (1 if f == 'e' else -1)
+                B.box(xx, h / 2 + 0.2, u, 0.1, h - 0.4, 0.08, 'steel')
+    # some lit offices inside
+    for i in range(4):
+        if (k + i) % 3 == 0:
+            B.box(-w / 2 + 1.2 + i * 1.9, 1.6, -w / 2 + 0.5, 1.2, 1.4, 0.05, 'window')
+    if k == n - 1:
+        B.box2(-w / 2, h, -w / 2, w / 2, h + 0.4, w / 2, 'concrete')
+        B.cyl(0, h + 0.4, 0, 1.6, 0.06, 'dark', seg=16)
+        B.cyl(2.6, h + 0.4, 2.6, 0.08, 5.0, 'steel', seg=6)
+        B.box(2.6, h + 5.5, 2.6, 0.18, 0.18, 0.18, 'window')
+    return h
+
+
+def floor_castle(B, k, n):
+    w = 9.4 - k * 0.3
+    h = 3.6
+    B.box2(-w / 2, 0, -w / 2, w / 2, h, w / 2, 'stone')
+    for f in ('n', 's', 'e', 'w'):
+        for i in (-1, 0, 1):
+            u = i * w * 0.3
+            if f in ('n', 's'):
+                zz = (w / 2 + 0.02) * (1 if f == 'n' else -1)
+                B.box(u, h * 0.55, zz, 0.22, 0.9, 0.04, 'dark')
+            else:
+                xx = (w / 2 + 0.02) * (1 if f == 'e' else -1)
+                B.box(xx, h * 0.55, u, 0.04, 0.9, 0.22, 'dark')
+    B.box2(-w / 2 - 0.15, h - 0.3, -w / 2 - 0.15, w / 2 + 0.15, h, w / 2 + 0.15, 'stone')
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            B.cyl(sx * w / 2, 0, sz * w / 2, 0.7, h, 'stone', seg=10)
+    if k == 0:
+        B.box(0, 1.3, -w / 2 - 0.05, 1.6, 2.6, 0.1, 'darkwood')
+    if k == n - 1:
+        for i in range(-3, 4):
+            for f in (-1, 1):
+                B.box(i * w / 7, h + 0.4, f * (w / 2 - 0.2), 0.7, 0.8, 0.4, 'stone')
+                B.box(f * (w / 2 - 0.2), h + 0.4, i * w / 7, 0.4, 0.8, 0.7, 'stone')
+        for sx in (-1, 1):
+            for sz in (-1, 1):
+                B.cyl(sx * w / 2, h, sz * w / 2, 0.75, 0.6, 'stone', seg=10)
+                B.cyl(sx * w / 2, h + 0.6, sz * w / 2, 0.85, 1.6, 'rooftile', seg=10, r_top=0.0)
+        B.cyl(0, h, 0, 0.06, 3.0, 'darkwood', seg=6)
+        B.box(0.5, h + 2.6, 0, 1.0, 0.6, 0.03, 'red')
+    return h
+
+
+def floor_clock(B, k, n):
+    w = 7.2 if k < n - 2 else 6.4
+    h = 3.4
+    B.box2(-w / 2, 0, -w / 2, w / 2, h, w / 2, 'brick' if k % 2 else 'stone')
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            B.box(sx * (w / 2 - 0.2), h / 2, sz * (w / 2 - 0.2), 0.5, h, 0.5, 'stone')
+    B.box2(-w / 2 - 0.1, h - 0.25, -w / 2 - 0.1, w / 2 + 0.1, h, w / 2 + 0.1, 'stone')
+    if k == n - 2:     # the clock faces
+        for f in ('n', 's', 'e', 'w'):
+            if f in ('n', 's'):
+                zz = (w / 2 + 0.03) * (1 if f == 'n' else -1)
+                B.cyl(0, 0, 0, 0, 0, 'dark') if False else None
+                B.box(0, h / 2, zz, 2.4, 2.4, 0.05, 'paper')
+                B.box(0, h / 2 + 0.45, zz + (0.04 if f == 'n' else -0.04), 0.08, 0.9, 0.02, 'dark')
+                B.box(0.3, h / 2, zz + (0.04 if f == 'n' else -0.04), 0.6, 0.08, 0.02, 'dark')
+                B.box(0, h / 2, zz + (0.02 if f == 'n' else -0.02), 2.6, 2.6, 0.04, 'gold')
+            else:
+                xx = (w / 2 + 0.03) * (1 if f == 'e' else -1)
+                B.box(xx, h / 2, 0, 0.05, 2.4, 2.4, 'paper')
+                B.box(xx + (0.04 if f == 'e' else -0.04), h / 2 + 0.45, 0, 0.02, 0.9, 0.08, 'dark')
+                B.box(xx, h / 2, 0, 0.04, 2.6, 2.6, 'gold')
+    else:
+        for f in ('n', 's', 'e', 'w'):
+            if f in ('n', 's'):
+                zz = (w / 2 + 0.02) * (1 if f == 'n' else -1)
+                B.box(0, h * 0.5, zz, 1.0, 1.6, 0.04, 'glass')
+            else:
+                xx = (w / 2 + 0.02) * (1 if f == 'e' else -1)
+                B.box(xx, h * 0.5, 0, 0.04, 1.6, 1.0, 'glass')
+    if k == n - 1:
+        frustum(B, 0, h, 0, w + 0.4, w + 0.4, 0.3, 0.3, 6.0, 'copper')
+        B.cyl(0, h + 6.0, 0, 0.08, 1.5, 'gold', seg=6)
+        B.sphere(0, h + 7.6, 0, 0.18, 'gold', lon=8, lat=5)
+    return h
+
+
+TYPES = [  # name, floors, builder, debris material
+    ('pagoda', 5, floor_pagoda, 'plaster'),
+    ('apartment', 6, floor_apartment, 'brick'),
+    ('office', 8, floor_office, 'glass'),
+    ('castle', 5, floor_castle, 'stone'),
+    ('clock', 7, floor_clock, 'brick'),
+]
+
+
+def build_buildings():
+    print('buildings')
+    out = []
+    for t, (name, n, fn, deb) in enumerate(TYPES):
+        hs = []
+        for k in range(n):
+            M = scene()
+            common_mats(M)
+            B = Builder(M)
+            hs.append(fn(B, k, n))
+            B.emit(f'b{t}_{k}')
+            finish(f'b{t}_{k}')
+        out.append({'name': name, 'floors': hs, 'debris': deb})
+    src = '// generated by gods/blender/build_smash.py — do not edit by hand\nexport const BUILDINGS = ' + \
+        __import__('json').dumps(out) + ' as const\n'
+    open(os.path.join(GODS, 'src', 'buildings.ts'), 'w').write(src)
+
+
+def build_debris():
+    print('debris')
+    rng = np.random.default_rng(4)
+    for m in ('plaster', 'brick', 'glass', 'stone', 'rooftile', 'concrete', 'wood'):
+        M = scene()
+        common_mats(M)
+        B = Builder(M)
+        # a jagged chunk: a box with jittered corners
+        vs = []
+        for (x, y, z) in [(-1, -1, -1), (1, -1, -1), (1, 1, -1), (-1, 1, -1), (-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1)]:
+            vs.append((x * (0.3 + rng.random() * 0.15), y * (0.18 + rng.random() * 0.12), z * (0.25 + rng.random() * 0.15)))
+        fs = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]]
+        B.faces(B.a(m if m != 'glass' else 'glass'), vs, fs)
+        if m == 'brick':
+            B.box(0.32, 0.12, 0.0, 0.3, 0.14, 0.18, 'brick', yaw=20)
+        B.emit('debris')
+        finish(f'debris_{m}')
+
+
+def build_swords():
+    print('swords')
+    specs = [  # blade colour, emit, length, width, guard
+        ('#B8915A', None, 0.95, 0.05, 'darkwood'),
+        ('#D8DDE2', None, 1.05, 0.045, 'gold'),
+        ('#9AA3AC', None, 1.35, 0.11, 'steel'),
+        ('#FF7A2A', '#FF5A10', 1.2, 0.07, 'dark'),
+        ('#FFE07A', '#FFD040', 1.45, 0.09, 'gold'),
+    ]
+    for i, (col, emit, ln, wd, guard) in enumerate(specs):
+        M = scene()
+        common_mats(M)
+        M.add('blade', col, metal=0.9 if emit is None and i else 0.0, rough=0.25 if i else 0.7, emit=emit, strength=4 if emit else 0)
+        M.add('wrap', '#2A1E3A' if i else '#6A4A2A', rough=0.8)
+        B = Builder(M)
+        B.cyl(0, -0.12, 0, 0.022, 0.24, 'wrap', seg=8)
+        B.box(0, 0.13, 0, 0.2 if i != 2 else 0.32, 0.04, 0.06, guard)
+        # blade: tapered, along +y
+        vs = [(-wd / 2, 0.15, -0.012), (wd / 2, 0.15, -0.012), (wd / 2, 0.15, 0.012), (-wd / 2, 0.15, 0.012),
+              (-wd / 2 * 0.8, 0.15 + ln * 0.9, -0.008), (wd / 2 * 0.8, 0.15 + ln * 0.9, -0.008), (wd / 2 * 0.8, 0.15 + ln * 0.9, 0.008), (-wd / 2 * 0.8, 0.15 + ln * 0.9, 0.008),
+              (0, 0.15 + ln, 0)]
+        fs = [[0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7], [4, 5, 8], [5, 6, 8], [6, 7, 8], [7, 4, 8], [0, 3, 2, 1]]
+        B.faces(B.a('blade'), vs, fs)
+        B.emit('sword')
+        finish(f'sword_{i}')
+
+
+def build_fx():
+    print('fx')
+    # the slash: a glowing crescent in the x-y plane (faces z)
+    M = scene()
+    M.add('slash', '#E8F6FF', emit='#BFE8FF', strength=6)
+    B = Builder(M)
+    vs, fs = [], []
+    seg = 18
+    for i in range(seg + 1):
+        a = math.pi * (0.1 + 0.8 * i / seg)
+        th = 0.25 * math.sin(math.pi * i / seg) + 0.02
+        vs.append((math.cos(a) * 2.0, math.sin(a) * 2.0, 0))
+        vs.append((math.cos(a) * (2.0 - th), math.sin(a) * (2.0 - th), 0))
+    for i in range(seg):
+        a = i * 2
+        fs.append([a, a + 2, a + 3, a + 1])
+        fs.append([a + 1, a + 3, a + 2, a])
+    B.faces(B.a('slash'), vs, fs)
+    B.emit('slash')
+    finish('slash')
+    M = scene()
+    M.add('spark', '#FFF2B0', emit='#FFD060', strength=8)
+    B = Builder(M)
+    for a in range(4):
+        B.box(0, 0, 0, 0.9, 0.06, 0.06, 'spark', yaw=a * 45, roll=a * 30)
+    B.emit('spark')
+    finish('spark')
+    M = scene()
+    M.add('dust', '#B8AFA2', rough=1.0, emit='#5A554E', strength=0.3)
+    B = Builder(M)
+    B.sphere(0, 0, 0, 0.5, 'dust', lon=8, lat=5)
+    B.emit('dust')
+    finish('dust')
+
+
+# ───────────────────────── the plaza ─────────────────────────
+def parcel_of(x, z):
+    return (math.floor(x / 16), math.floor(z / 16))
+
+
+class PB:
+    def __init__(self, M):
+        self.M = M
+        self.bs = {}
+
+    def at(self, x, z):
+        k = parcel_of(x, z)
+        if k not in self.bs:
+            self.bs[k] = Builder(self.M)
+        return self.bs[k]
+
+    def emit(self, prefix):
+        for (cx, cz), b in sorted(self.bs.items()):
+            b.emit(f'{prefix}_{cx}_{cz}')
+
+
+def sakura(B, x, z, s, rng):
+    """a cherry tree in full bloom: a bark trunk that forks, clouds of blossom"""
+    h = 2.6 * s
+    B.cyl(x, 0, z, 0.22 * s, h, 'bark', seg=7, r_top=0.15 * s)
+    tops = []
+    for k in range(4):
+        a = k * math.pi / 2 + rng.random() * 0.8
+        ln = (1.4 + rng.random() * 0.8) * s
+        ex, ez = x + math.cos(a) * ln, z + math.sin(a) * ln
+        ey = h + (0.8 + rng.random() * 0.6) * s
+        mx, mz, my = (x + ex) / 2, (z + ez) / 2, (h + ey) / 2
+        L_ = math.sqrt((ex - x) ** 2 + (ey - h) ** 2 + (ez - z) ** 2)
+        B.box(mx, my, mz, 0.16 * s, L_, 0.16 * s, 'bark', yaw=-math.degrees(a) + 90, roll=0, pitch=0) if False else None
+        # a branch as a short tilted cylinder chain
+        for q in range(4):
+            t0, t1 = q / 4, (q + 1) / 4
+            px, py, pz = x + (ex - x) * t0, h + (ey - h) * t0, z + (ez - z) * t0
+            B.box(px + (ex - x) / 8, py + (ey - h) / 8, pz + (ez - z) / 8, 0.14 * s * (1 - t0 * 0.5), 0.14 * s * (1 - t0 * 0.5), 0.14 * s * (1 - t0 * 0.5), 'bark')
+        tops.append((ex, ey, ez))
+    tops.append((x, h + 1.6 * s, z))
+    for (ex, ey, ez) in tops:
+        for q in range(3):
+            r = (0.9 + rng.random() * 0.6) * s
+            B.sphere(ex + (rng.random() - 0.5) * s, ey + (rng.random() - 0.3) * 0.6 * s, ez + (rng.random() - 0.5) * s, r, 'blossom', lon=7, lat=4,
+                     ry=r * 0.75)
+
+
+def lantern(B, x, z):
+    B.box(x, 0.1, z, 0.7, 0.2, 0.7, 'stone')
+    B.cyl(x, 0.2, z, 0.14, 0.9, 'stone', seg=8)
+    B.box(x, 1.15, z, 0.6, 0.12, 0.6, 'stone')
+    B.box(x, 1.45, z, 0.42, 0.48, 0.42, 'stone')
+    B.box(x, 1.45, z, 0.44, 0.24, 0.3, 'paper')
+    B.box(x, 1.45, z, 0.3, 0.24, 0.44, 'paper')
+    B.cyl(x, 1.69, z, 0.5, 0.32, 'stone', seg=8, r_top=0.08)
+
+
+def house(B, x, z, w, d, yaw, floors):
+    """a two-storey wooden town house (machiya) with a tiled roof"""
+    c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+    # build axis aligned then rotate points: simplest is to swap w/d for 90/270
+    if yaw % 180:
+        w, d = d, w
+    fh = 2.9
+    for f in range(floors):
+        y = f * fh
+        B.box2(x - w / 2, y, z - d / 2, x + w / 2, y + fh, z + d / 2, 'plaster')
+        for sx in (-1, 0, 1):
+            B.box(x + sx * (w / 2 - 0.1), y + fh / 2, z - d / 2 - 0.05, 0.16, fh, 0.12, 'darkwood')
+            B.box(x + sx * (w / 2 - 0.1), y + fh / 2, z + d / 2 + 0.05, 0.16, fh, 0.12, 'darkwood')
+        for q in (-1, 1):
+            B.box(x + q * w * 0.22, y + 1.3, z - d / 2 - 0.06, w * 0.32, 1.4, 0.05, 'wood' if f == 0 else 'paper')
+            B.box(x + q * w * 0.22, y + 1.3, z + d / 2 + 0.06, w * 0.32, 1.4, 0.05, 'wood' if f == 0 else 'paper')
+        B.box2(x - w / 2 - 0.5, y + fh - 0.1, z - d / 2 - 0.6, x + w / 2 + 0.5, y + fh, z + d / 2 + 0.6, 'darkwood')
+        if f < floors - 1:
+            frustum(B, x, y + fh - 0.1, z - d / 2 - 0.3, w + 1.0, 0.9, w + 0.6, 0.1, 0.5, 'rooftile')
+    y = floors * fh
+    # gable roof along x
+    vs = [(x - w / 2 - 0.6, y, z - d / 2 - 0.7), (x + w / 2 + 0.6, y, z - d / 2 - 0.7), (x + w / 2 + 0.6, y + 1.6, z), (x - w / 2 - 0.6, y + 1.6, z),
+          (x - w / 2 - 0.6, y, z + d / 2 + 0.7), (x + w / 2 + 0.6, y, z + d / 2 + 0.7)]
+    B.faces(B.a('rooftile'), vs, [[0, 1, 2, 3], [5, 4, 3, 2], [3, 2, 1, 0], [2, 3, 4, 5]])
+    B.faces(B.a('plaster'), [(x - w / 2, y, z - d / 2), (x - w / 2, y, z + d / 2), (x - w / 2, y + 1.5, z), (x + w / 2, y, z - d / 2), (x + w / 2, y + 1.5, z), (x + w / 2, y, z + d / 2)],
+            [[0, 1, 2], [3, 4, 5]])
+    B.box(x, y + 1.62, z, w + 1.4, 0.18, 0.3, 'rooftile')
+    # a noren curtain + a lantern at the door
+    B.box(x, 2.0, z - d / 2 - 0.12, 1.4, 0.7, 0.03, 'red')
+    B.box(x + w * 0.38, 2.2, z - d / 2 - 0.25, 0.3, 0.45, 0.3, 'paper')
+
+
+def build_plaza():
+    print('plaza')
+    M = scene()
+    common_mats(M)
+    M.add('ringstone', '#ffffff', rough=0.85, tex=tex_stone(), tile=2.0)
+    M.add('mark', '#E8E0C8', rough=0.8)
+    M.add('gravel', '#A8A296', rough=1.0)
+    P = PB(M)
+    rng = np.random.default_rng(12)
+    ax, az = L.ARENA
+    # ground: paving everywhere, grass in the north garden
+    for (cx, cz) in L.CELLS:
+        B = P.at(cx * 16 + 8, cz * 16 + 8)
+        m = 'grass' if cz >= 3 else 'pave'
+        B.quad((cx * 16, 0.0, cz * 16), (cx * 16, 0.0, cz * 16 + 16), (cx * 16 + 16, 0.0, cz * 16 + 16), (cx * 16 + 16, 0.0, cz * 16), m)
+        if cz >= 3:   # gravel paths in the garden
+            for k in range(16):
+                px, pz = cx * 16 + k + 0.5, cz * 16 + 8 + math.sin((cx * 16 + k) * 0.25) * 2.5
+                B.box(px, 0.02, pz, 0.98, 0.02, 1.6, 'gravel')
+    # the arena: a raised ring of dressed stone and a target in the middle
+    seg = 48
+    for i in range(seg):
+        a0, a1 = 2 * math.pi * i / seg, 2 * math.pi * (i + 1) / seg
+        for (r0, r1, y, m) in ((0, L.ARENA_R, 0.04, 'ringstone'), (L.ARENA_R, L.ARENA_R + 0.8, 0.12, 'stone')):
+            pts = [(ax + math.cos(a) * r, az + math.sin(a) * r) for (a, r) in ((a0, r0), (a1, r0), (a1, r1), (a0, r1))]
+            mx = sum(p[0] for p in pts) / 4
+            mz = sum(p[1] for p in pts) / 4
+            B = P.at(mx, mz)
+            B.faces(B.a(m), [(p[0], y, p[1]) for p in pts], [[3, 2, 1, 0]])
+    for (r, wdt) in ((3.0, 0.12), (6.5, 0.1)):
+        for i in range(seg):
+            a0, a1 = 2 * math.pi * i / seg, 2 * math.pi * (i + 1) / seg
+            pts = [(ax + math.cos(a) * rr, az + math.sin(a) * rr) for (a, rr) in ((a0, r - wdt), (a1, r - wdt), (a1, r + wdt), (a0, r + wdt))]
+            B = P.at(sum(p[0] for p in pts) / 4, sum(p[1] for p in pts) / 4)
+            B.faces(B.a('mark'), [(p[0], 0.05, p[1]) for p in pts], [[3, 2, 1, 0]])
+    for (x, z) in L.LANTERNS:
+        lantern(P.at(x, z), x, z)
+    for (x, z, s) in L.SAKURA:
+        sakura(P.at(x, z), x, z, s, rng)
+    # the gate (torii) on the way in
+    gx, gz = L.GATE
+    B = P.at(gx, gz)
+    for sx in (-1, 1):
+        B.cyl(gx + sx * 2.6, 0, gz, 0.28, 5.6, 'red', seg=12)
+        B.cyl(gx + sx * 2.6, 0, gz, 0.36, 0.5, 'dark', seg=12)
+    B.box(gx, 4.6, gz, 6.4, 0.32, 0.4, 'red')
+    B.box(gx, 5.7, gz, 7.6, 0.36, 0.55, 'dark')
+    B.box(gx, 5.45, gz, 7.2, 0.18, 0.45, 'red')
+    B.box(gx, 5.15, gz, 0.35, 0.8, 0.3, 'red')
+    # the shrine
+    sx_, sz_ = L.SHRINE
+    B = P.at(sx_, sz_)
+    B.box2(sx_ - 4, 0, sz_ - 3, sx_ + 4, 0.6, sz_ + 3, 'stone')
+    B.box2(sx_ - 3, 0.6, sz_ - 2.2, sx_ + 3, 3.4, sz_ + 2.2, 'wood')
+    for q in (-1, 1):
+        for r in (-1, 1):
+            B.cyl(sx_ + q * 3.1, 0.6, sz_ + r * 2.3, 0.18, 2.8, 'red', seg=8)
+    eave = Builder(M)
+    eave_roof(eave, 3.4, 6.4, 1.3, 2.0, 'rooftile')
+    # (shift the roof into place by building it in place instead)
+    vs_shift = []
+    for m, a in eave.acc.items():
+        a.v = [(vx + sx_, vy, vz + sz_) for (vx, vy, vz) in a.v]
+        Bm = B.a(m)
+        base = len(Bm.v)
+        Bm.v.extend(a.v)
+        for (f, sm, uv) in a.f:
+            Bm.f.append(([base + i for i in f], sm, uv))
+    # the pond
+    px, pz, pr = L.POND
+    B = P.at(px, pz)
+    for i in range(24):
+        a0, a1 = 2 * math.pi * i / 24, 2 * math.pi * (i + 1) / 24
+        B.faces(B.a('water'), [(px, 0.06, pz), (px + math.cos(a1) * pr, 0.06, pz + math.sin(a1) * pr), (px + math.cos(a0) * pr, 0.06, pz + math.sin(a0) * pr)], [[0, 1, 2]])
+        sx2, sz2 = px + math.cos(a0) * (pr + 0.3), pz + math.sin(a0) * (pr + 0.3)
+        B.box(sx2, 0.15, sz2, 0.9, 0.3, 0.7, 'stone', yaw=-math.degrees(a0))
+    P.emit('plaza')
+    # houses: one object each (they may span two parcels of the estate)
+    for (x, z, w, d, yaw, fl) in L.HOUSES:
+        B = Builder(M)
+        house(B, x, z, w, d, yaw, fl)
+        B.emit(f'house_{int(x)}_{int(z)}')
+    finish('plaza')
+
+
+def build_walls():
+    print('walls')
+    M = scene()
+    unlit(M, 'backdrop', bake_backdrop())
+    unlit(M, 'sky', bake_sky())
+    for k in ('backdrop', 'sky'):
+        M.m[k].use_backface_culling = True
+    P = PB(M)
+    T = L.WALL_TOP
+    for e in L.EDGES:
+        ins = 0.02
+        x0, z0, x1, z1 = e['x0'] + e['nx'] * ins, e['z0'] + e['nz'] * ins, e['x1'] + e['nx'] * ins, e['z1'] + e['nz'] * ins
+        B = P.at((x0 + x1) / 2 + e['nx'] * 0.5, (z0 + z1) / 2 + e['nz'] * 0.5)
+        u0, u1 = ((e['z0'], e['z1']) if e['x0'] == e['x1'] else (e['x0'], e['x1']))
+        B.quad((x0, -0.5, z0), (x1, -0.5, z1), (x1, T, z1), (x0, T, z0), 'backdrop', uv=((u0 / 96, 0), (u1 / 96, 0), (u1 / 96, 1), (u0 / 96, 1)))
+    for (cx, cz) in L.CELLS:
+        x0, z0, x1, z1 = cx * 16 + 0.02, cz * 16 + 0.02, cx * 16 + 15.98, cz * 16 + 15.98
+        uv = lambda x, z: ((x - L.X0) / (L.X1 - L.X0), (z - L.Z0) / (L.Z1 - L.Z0))
+        B = P.at(cx * 16 + 8, cz * 16 + 8)
+        B.quad((x0, T, z0), (x1, T, z0), (x1, T, z1), (x0, T, z1), 'sky', uv=(uv(x0, z0), uv(x1, z0), uv(x1, z1), uv(x0, z1)))
+    P.emit('wall')
+    from mathutils import Vector
+    for o in bpy.data.objects:
+        if o.type != 'MESH':
+            continue
+        for poly in o.data.polygons:
+            c, n = poly.center, poly.normal
+            if abs(n.z) > 0.9:
+                good = n.z < 0
+            else:
+                good = L.owned(-c.x - n.x * 0.5, -c.y - n.y * 0.5)
+            if not good:
+                poly.flip()
+        o.data.update()
+    finish('walls')
+
+
+def draw_ui():
+    """flat, readable UI pictures (supersampled)"""
+    print('ui')
+    SS = 3
+
+    def canvas(n=256):
+        im = Image.new('RGBA', (n * SS, n * SS), (0, 0, 0, 0))
+        return im, ImageDraw.Draw(im)
+
+    def save(im, n, name):
+        im.resize((n, n), Image.LANCZOS).save(os.path.join(IMAGES, name))
+
+    def heart(d, cx, cy, r, fill, outline=None):
+        pts = []
+        for k in range(80):
+            tt = 2 * math.pi * k / 80
+            x = 16 * math.sin(tt) ** 3
+            y = 13 * math.cos(tt) - 5 * math.cos(2 * tt) - 2 * math.cos(3 * tt) - math.cos(4 * tt)
+            pts.append((cx + x * r / 16, cy - y * r / 16))
+        d.polygon(pts, fill=fill, outline=outline, width=6 * SS if outline else 0)
+    im, d = canvas(128)
+    heart(d, 64 * SS, 62 * SS, 52 * SS, (235, 50, 70, 255), (255, 255, 255, 255))
+    d.ellipse([34 * SS, 34 * SS, 52 * SS, 50 * SS], fill=(255, 170, 180, 255))
+    save(im, 128, 'heart_full.png')
+    im, d = canvas(128)
+    heart(d, 64 * SS, 62 * SS, 52 * SS, (40, 30, 40, 180), (255, 255, 255, 200))
+    save(im, 128, 'heart_empty.png')
+    # the guard shield (防)
+    im, d = canvas(128)
+    d.polygon([(64 * SS, 10 * SS), (112 * SS, 28 * SS), (104 * SS, 82 * SS), (64 * SS, 118 * SS), (24 * SS, 82 * SS), (16 * SS, 28 * SS)], fill=(60, 130, 220, 255), outline=(255, 255, 255, 255), width=6 * SS)
+    from PIL import ImageFont
+    F = '/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc'
+    d.text((64 * SS, 60 * SS), '防', fill=(255, 255, 255, 255), font=ImageFont.truetype(F, 56 * SS, index=0), anchor='mm')
+    save(im, 128, 'guard.png')
+    # swords (icons)
+    cols = [(184, 145, 90), (216, 221, 226), (154, 163, 172), (255, 122, 42), (255, 224, 122)]
+    for i, c in enumerate(cols):
+        im, d = canvas(128)
+        w = [7, 6, 12, 9, 11][i]
+        d.polygon([(30 * SS, 98 * SS), (98 * SS - w * SS, 22 * SS), (106 * SS, 22 * SS), (106 * SS, 30 * SS - 0 + w * SS), (38 * SS, 106 * SS)], fill=c + (255,), outline=(30, 30, 40, 255), width=2 * SS)
+        d.line([(22 * SS, 86 * SS), (50 * SS, 114 * SS)], fill=(212, 166, 58, 255) if i else (90, 60, 30, 255), width=8 * SS)
+        d.line([(12 * SS, 116 * SS), (34 * SS, 94 * SS)], fill=(60, 40, 80, 255), width=10 * SS)
+        if i >= 3:
+            for k in range(6):
+                x = 40 + k * 11
+                d.ellipse([(x - 4) * SS, (96 - k * 11 - 4) * SS, (x + 4) * SS, (96 - k * 11 + 4) * SS], fill=(255, 240, 160, 200))
+        save(im, 128, f'icon_sword_{i}.png')
+    # upgrade icons
+    def arrow_up(d, col):
+        d.polygon([(128 * SS, 30 * SS), (200 * SS, 110 * SS), (160 * SS, 110 * SS), (160 * SS, 210 * SS), (96 * SS, 210 * SS), (96 * SS, 110 * SS), (56 * SS, 110 * SS)], fill=col)
+    im, d = canvas()
+    arrow_up(d, (90, 200, 255, 255))
+    d.ellipse([88 * SS, 214 * SS, 168 * SS, 240 * SS], fill=(255, 255, 255, 120))
+    save(im, 256, 'up_jump.png')
+    im, d = canvas()
+    d.polygon([(140 * SS, 20 * SS), (70 * SS, 140 * SS), (124 * SS, 140 * SS), (104 * SS, 236 * SS), (190 * SS, 108 * SS), (134 * SS, 108 * SS)], fill=(255, 200, 60, 255))
+    save(im, 256, 'up_power.png')
+    im, d = canvas()
+    for k in range(3):
+        y = 60 + k * 50
+        d.polygon([((40 + k * 20) * SS, y * SS), ((150 + k * 20) * SS, y * SS), ((210 + k * 10) * SS, (y + 20) * SS), ((150 + k * 20) * SS, (y + 40) * SS), ((40 + k * 20) * SS, (y + 40) * SS)], fill=(120, 255, 160, 255 - k * 50))
+    save(im, 256, 'up_speed.png')
+    im, d = canvas()
+    d.polygon([(128 * SS, 20 * SS), (220 * SS, 54 * SS), (206 * SS, 160 * SS), (128 * SS, 236 * SS), (50 * SS, 160 * SS), (36 * SS, 54 * SS)], fill=(60, 130, 220, 255), outline=(255, 255, 255, 255), width=8 * SS)
+    save(im, 256, 'up_guard.png')
+    im, d = canvas()
+    d.arc([30 * SS, 30 * SS, 226 * SS, 226 * SS], 200, 340, fill=(255, 255, 255, 255), width=14 * SS)
+    d.arc([60 * SS, 60 * SS, 196 * SS, 196 * SS], 200, 340, fill=(190, 230, 255, 220), width=10 * SS)
+    d.line([(128 * SS, 230 * SS), (128 * SS, 120 * SS)], fill=(255, 210, 80, 255), width=14 * SS)
+    save(im, 256, 'up_reach.png')
+    # how-to pictures: a little figure, a falling building
+    def figure(d, x, y, s, col=(40, 90, 200, 255)):
+        d.ellipse([(x - 9 * s) * SS, (y - 60 * s) * SS, (x + 9 * s) * SS, (y - 42 * s) * SS], fill=col)
+        d.line([(x * SS, (y - 42 * s) * SS), (x * SS, (y - 16 * s) * SS)], fill=col, width=int(7 * s * SS))
+        d.line([(x * SS, (y - 16 * s) * SS), ((x - 10 * s) * SS, y * SS)], fill=col, width=int(6 * s * SS))
+        d.line([(x * SS, (y - 16 * s) * SS), ((x + 10 * s) * SS, y * SS)], fill=col, width=int(6 * s * SS))
+
+    def tower(d, x, ybot, floors, w=70):
+        for k in range(floors):
+            y1 = ybot - k * 26
+            d.rectangle([(x - w / 2) * SS, (y1 - 22) * SS, (x + w / 2) * SS, y1 * SS], fill=(240, 236, 226, 255), outline=(60, 50, 50, 255), width=2 * SS)
+            d.polygon([((x - w / 2 - 12) * SS, (y1 - 22) * SS), ((x + w / 2 + 12) * SS, (y1 - 22) * SS), ((x + w / 2 - 4) * SS, (y1 - 30) * SS), ((x - w / 2 + 4) * SS, (y1 - 30) * SS)], fill=(50, 54, 60, 255))
+            d.rectangle([(x - 6) * SS, (y1 - 18) * SS, (x + 6) * SS, (y1 - 4) * SS], fill=(190, 40, 30, 255))
+    for name in ('howto_jump', 'howto_slash', 'howto_guard'):
+        im, d = canvas()
+        d.rounded_rectangle([4 * SS, 4 * SS, 252 * SS, 252 * SS], 24 * SS, fill=(110, 170, 235, 255))
+        d.rectangle([4 * SS, 220 * SS, 252 * SS, 252 * SS], fill=(160, 150, 135, 255))
+        if name == 'howto_jump':
+            tower(d, 128, 90, 3)
+            figure(d, 128, 200, 1.2)
+            d.line([(128 * SS, 214 * SS), (128 * SS, 236 * SS)], fill=(255, 255, 255, 200), width=4 * SS)
+            arrow = [(128, 112), (146, 134), (136, 134), (136, 150), (120, 150), (120, 134), (110, 134)]
+            d.polygon([(x * SS, y * SS) for x, y in arrow], fill=(255, 220, 80, 255))
+        elif name == 'howto_slash':
+            tower(d, 128, 120, 3)
+            figure(d, 128, 186, 1.2)
+            d.arc([86 * SS, 96 * SS, 170 * SS, 170 * SS], 200, 340, fill=(255, 255, 255, 255), width=8 * SS)
+            for k in range(6):
+                a = k * 1.05
+                d.polygon([((128 + math.cos(a) * 30) * SS, (118 + math.sin(a) * 10) * SS), ((136 + math.cos(a) * 44) * SS, (124 + math.sin(a) * 16) * SS), ((124 + math.cos(a) * 40) * SS, (128 + math.sin(a) * 14) * SS)], fill=(240, 236, 226, 255))
+        else:
+            tower(d, 128, 120, 3)
+            figure(d, 128, 210, 1.2)
+            d.polygon([(128 * SS, 128 * SS), (156 * SS, 138 * SS), (152 * SS, 166 * SS), (128 * SS, 180 * SS), (104 * SS, 166 * SS), (100 * SS, 138 * SS)], fill=(60, 130, 220, 255), outline=(255, 255, 255, 255), width=4 * SS)
+            for k in range(3):
+                d.line([((96 + k * 32) * SS, 64 * SS), ((96 + k * 32) * SS, 30 * SS)], fill=(255, 255, 255, 230), width=5 * SS)
+                d.polygon([((88 + k * 32) * SS, 36 * SS), ((104 + k * 32) * SS, 36 * SS), ((96 + k * 32) * SS, 22 * SS)], fill=(255, 255, 255, 230))
+        save(im, 256, name + '.png')
+
+
+PARTS = {'ui': draw_ui, 'plaza': build_plaza, 'walls': build_walls, 'buildings': build_buildings, 'debris': build_debris, 'swords': build_swords, 'fx': build_fx}
+
+if __name__ == '__main__':
+    L.write_ts()
+    names = sys.argv[1:] or list(PARTS)
+    for n in names:
+        PARTS[n]()
+    print('done', REPORT)

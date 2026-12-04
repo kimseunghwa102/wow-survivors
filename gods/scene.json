@@ -2,8 +2,8 @@
   "ecs7": true,
   "runtimeVersion": "7",
   "display": {
-    "title": "WOW Sky Aces",
-    "description": "WOW SKY ACES \u2014 fly a fighter jet over an alpine lake, lock on and shoot down AI fighters, upgrade your jet. Gold shared with WOW Nightswarm.",
+    "title": "WOW Building Breaker",
+    "description": "WOW BUILDING BREAKER \u2014 buildings fall from the sky! Jump, slash them apart floor by floor, guard to push them back. Upgrade your sword. Gold shared with WOW Nightswarm.",
     "navmapThumbnail": "images/thumbnail.jpg"
   },
   "owner": "",
@@ -14,10 +14,9 @@
   "main": "bin/index.js",
   "tags": [
     "game",
-    "flight",
-    "shooter",
-    "arcade",
-    "multiplayer"
+    "action",
+    "building",
+    "smash"
   ],
   "scene": {
     "parcels": [
@@ -49,26 +48,26 @@
   },
   "spawnPoints": [
     {
-      "name": "runway",
+      "name": "gate",
       "default": true,
       "position": {
         "x": [
-          10.5,
-          11.5
+          47.5,
+          48.5
         ],
         "y": [
-          3.0,
-          3.0
+          0.2,
+          0.2
         ],
         "z": [
-          15.5,
-          16.5
+          -15.5,
+          -14.5
         ]
       },
       "cameraTarget": {
-        "x": 8,
-        "y": 3.5,
-        "z": 12.5
+        "x": 48,
+        "y": 6,
+        "z": 0
       }
     }
   ],

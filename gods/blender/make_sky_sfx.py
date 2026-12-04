@@ -125,9 +125,116 @@ def music():
     os.remove(path)
 
 
+# ───────────────────────── WOW BUILDING BREAKER ─────────────────────────
+def s_slash():
+    d = 0.32
+    n = int(SR * d)
+    swish = bp(noise(d), 1800, 9000) * np.sin(np.pi * np.clip(T(d) / d, 0, 1)) ** 1.5 * 0.9
+    ring = osc(sweep(2400, 1400, d), d) * expdec(n, 12) * 0.12
+    return mix(swish, ring)
+
+
+def s_crack():
+    d = 0.22
+    n = int(SR * d)
+    hit = bp(noise(d), 600, 4000) * expdec(n, 30) * 1.2
+    knock = osc(sweep(220, 90, d), d) * expdec(n, 22) * 0.9
+    return softclip(mix(hit, knock), 1.8)
+
+
+def s_break():
+    d = 1.4
+    n = int(SR * d)
+    body = lp(noise(d, 'brown'), 900) * expdec(n, 3.2) * 1.6
+    rubble = np.zeros(n)
+    for k in range(26):
+        t0 = rng.random() * 0.9
+        c = bp(noise(0.06), 800 + rng.random() * 3000, 6000) * expdec(int(SR * 0.06), 40) * (0.3 + rng.random() * 0.5)
+        rubble += at(c, t0, d)[:n]
+    glass = bp(noise(d), 4000, 11000) * expdec(n, 5) * 0.25
+    return reverb(softclip(mix(body, rubble, glass), 1.4), 1.0, 0.2)
+
+
+def s_guard():
+    d = 0.9
+    n = int(SR * d)
+    clang = mix(osc(620 * np.ones(n), d) * 0.5, osc(1240 * np.ones(n), d) * 0.3, osc(1870 * np.ones(n), d) * 0.2) * expdec(n, 6)
+    thud = osc(sweep(140, 60, d), d) * expdec(n, 14) * 0.8
+    return reverb(mix(clang, thud), 0.8, 0.25)
+
+
+def s_land():
+    d = 2.2
+    n = int(SR * d)
+    sub = osc(sweep(70, 26, d), d) * expdec(n, 2.2) * 1.2
+    body = lp(noise(d, 'brown'), 300) * expdec(n, 2.0) * 2.0
+    return reverb(softclip(mix(sub, body), 1.8), 1.4, 0.25)
+
+
+def s_heart():
+    d = 0.8
+    seq = [(76, 0.0), (72, 0.14), (67, 0.28)]
+    out = np.zeros(int(SR * d))
+    for m, t0 in seq:
+        out += at(osc(note(m), 0.3, 'sq') * expdec(int(SR * 0.3), 9) * 0.3, t0, d)[:len(out)]
+    return out
+
+
+def s_clear():
+    d = 1.6
+    out = np.zeros(int(SR * d))
+    for i, m in enumerate((69, 72, 76, 81, 84)):
+        out += at(bell(note(m), 0.9) * 0.35, i * 0.09, d)[:len(out)]
+    return reverb(out, 1.2, 0.3)
+
+
+def music_breaker():
+    """an upbeat festival loop: pentatonic koto-like plucks, taiko, shaker, 16 bars at 140 bpm"""
+    bpm = 140
+    beat = 60 / bpm
+    bars = 16
+    d = bars * 4 * beat
+    n = int(SR * d)
+    out = np.zeros(n)
+    scale = [62, 64, 67, 69, 71, 74, 76, 79]        # D major pentatonic-ish
+    r = np.random.default_rng(3)
+    melody = [scale[int(i)] for i in r.integers(0, len(scale), 64)]
+    for b in range(bars):
+        t0 = b * 4 * beat
+        for k in range(8):
+            m = melody[(b % 8) * 8 + k]
+            a1 = osc(note(m), beat * 0.6, 'tri')
+            a2 = osc(note(m + 12), beat * 0.6)
+            nn = min(len(a1), len(a2))
+            pl = a1[:nn] * expdec(nn, 7) * 0.16 + a2[:nn] * expdec(nn, 12) * 0.05
+            out += at(pl, t0 + k * beat / 2, d)[:n]
+        root = [50, 47, 43, 45][b % 4]
+        bs = lp(osc(note(root), beat * 4, 'saw'), 300)
+        env = np.minimum(1, (beat * 4 - T(beat * 4)) * 3)
+        nn = min(len(bs), len(env))
+        bass = bs[:nn] * 0.12 * env[:nn]
+        out += at(bass, t0, d)[:n]
+        for k in range(4):
+            tk = osc(sweep(110, 55, 0.3), 0.3)
+            taiko = tk * expdec(len(tk), 9) * (0.6 if k % 2 == 0 else 0.35)
+            out += at(taiko, t0 + k * beat, d)[:n]
+            sh = hp(noise(0.06), 6000)
+            sh = sh * expdec(len(sh), 50) * 0.1
+            out += at(sh, t0 + k * beat + beat / 2, d)[:n]
+    out = reverb(out, 1.0, 0.15)[:n]
+    out = np.tanh(out / np.abs(out).max() * 1.2) * 0.8
+    path = os.path.join(OUT, 's_music.wav')
+    with wave.open(path, 'w') as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(SR)
+        w.writeframes((out * 32767).astype(np.int16).tobytes())
+    subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', path, '-b:a', '96k', os.path.join(OUT, 's_music.mp3')], check=True)
+    os.remove(path)
+
+
 if __name__ == '__main__':
-    for name, fn in [('s_gun', s_gun), ('s_missile', s_missile), ('s_boom', s_boom), ('s_hit', s_hit), ('s_lock', s_lock), ('s_locked', s_locked),
-                     ('s_coin', s_coin), ('s_level', s_level), ('s_wave', s_wave), ('s_alarm', s_alarm), ('s_down', s_down)]:
-        S.save(name, fn(), -1.0)
-    music()
-    print('ok')
+    for name, fn in [('s_slash', s_slash), ('s_crack', s_crack), ('s_break', s_break), ('s_guard', s_guard), ('s_land', s_land),
+                     ('s_heart', s_heart), ('s_clear', s_clear), ('s_coin', s_coin), ('s_level', s_level), ('s_wave', s_wave), ('s_alarm', s_alarm), ('s_down', s_down)]:
+        S.save(name, fn())
+    music_breaker()

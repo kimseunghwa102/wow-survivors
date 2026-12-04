@@ -1,4 +1,4 @@
-// WOW SKY ACES — shared numbers (must match server/src/sky.ts SKY)
+// WOW BUILDING BREAKER — shared numbers (the save server's sky module: must match server/src/sky.ts SKY)
 export const API_URL = 'https://wow-survivors-api.onrender.com'
 /** the WOW Nightswarm castle (main scene), for the portal home */
 export const CASTLE = { x: -106, y: 76 }
@@ -18,25 +18,19 @@ export const SKY = {
 export const upCost = (lv: number) => Math.round(SKY.costBase * Math.pow(SKY.costGrowth, lv))
 export const ZERO: Ups = { engine: 0, guns: 0, missile: 0, armor: 0, lock: 0 }
 
-/** what the upgrades do */
+/** what the upgrades do (the save server keeps the old stat keys: engine=JUMP guns=POWER missile=SPEED armor=GUARD lock=REACH) */
 export function statsOf(u: Ups) {
   return {
-    speed: 5.5 + 0.18 * u.engine,   // the world is a miniature (metres are half-size)
-    boost: 1.65,
-    turn: 78 + 2.6 * u.engine,
-    gunDmg: 4 + 0.9 * u.guns,
-    gunRange: 14 + 0.35 * u.guns,
-    gunRate: 8 + 0.2 * u.guns,
-    missiles: 2 + Math.floor(u.missile / 4),
-    reload: Math.max(2, 5 - 0.15 * u.missile),
-    missileDmg: 60 + 9 * u.missile,
-    hp: 100 + 15 * u.armor,
-    lockTime: Math.max(0.3, 0.9 - 0.03 * u.lock),
-    lockCone: 30 + u.lock,
-    lockRange: 22 + 0.5 * u.lock
+    jump: 4.2 + 0.45 * u.engine,
+    power: 1 + 0.6 * u.guns,
+    cooldown: Math.max(0.12, 0.42 - 0.014 * u.missile),
+    run: 7 + 0.15 * u.missile,
+    guards: 3 + Math.floor(u.armor / 4),
+    push: 7 + 0.5 * u.armor,
+    reach: 1.7 + 0.12 * u.lock
   }
 }
-/** the plane evolves with the sum of all upgrade levels */
+/** the sword evolves with the sum of all upgrade levels */
 export const TIER_AT = [0, 10, 25, 45, 70]
 export const tierOf = (u: Ups) => {
   const s = STATS.reduce((a, k) => a + u[k], 0)
