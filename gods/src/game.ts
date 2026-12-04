@@ -84,7 +84,7 @@ function offAngle(from: Vector3, fwd: Vector3, p: Vector3) {
 }
 /** the world is a miniature: everything that flies is K times the size it would be */
 const K = 0.5
-const JET_SCALE = 0.55
+const JET_SCALE = 0.38
 /** steer away from the estate edge and the canyon walls: a yaw to head for, or null when the way ahead is clear */
 function edgeYaw(p: Vector3, yaw: number, look: number) {
   const ok = (a: number) => {
@@ -203,7 +203,7 @@ function tracer(from: Vector3, to: Vector3, enemy = false) {
   const e = (enemy ? etracers : tracers).next()
   const tr = Transform.getMutable(e)
   tr.rotation = Quaternion.lookRotation(Vector3.subtract(to, from))
-  tr.scale = V(0.6, 0.6, 0.6)
+  tr.scale = V(0.45, 0.45, 0.45)
   Tween.createOrReplace(e, { mode: Tween.Mode.Move({ start: from, end: to }), duration: 110, easingFunction: EasingFunction.EF_LINEAR })
   later(0.12, () => (Transform.getMutable(e).position = HIDE))
 }
@@ -246,12 +246,12 @@ function spawnFoe(boss: boolean) {
     e, pos: V(s[0], y, s[1]), yaw: Math.random() * 360, pitch: 0, roll: 0, speed: (boss ? 6.5 : 7.8 + Math.min(3, G.wave * 0.2)) * K,
     hp, max: hp, boss, fireT: 1.5 + Math.random() * 2, burst: 0, alive: true, smokeT: 0, wobble: Math.random() * 10, planT: Math.random() * 0.6, goal: null, prev: V(s[0], y, s[1])
   }
-  Transform.getMutable(e).scale = boss ? V(0.7, 0.7, 0.7) : V(0.72, 0.72, 0.72)
+  Transform.getMutable(e).scale = boss ? V(0.5, 0.5, 0.5) : V(0.5, 0.5, 0.5)
   foes.push(f)
 }
 function killFoe(f: Foe) {
   f.alive = false
-  boom(f.pos, f.boss ? 3 : 1.5)
+  boom(f.pos, f.boss ? 2.2 : 1.1)
   engine.removeEntity(f.e)
   const g = f.boss ? SKY.bossGold[0] + SKY.bossGold[1] * G.wave : SKY.droneGold[0] + SKY.droneGold[1] * G.wave
   const gold = Math.floor(g * (G.wingman ? SKY.wingmanMult : 1))
@@ -490,14 +490,14 @@ function flyStep(dt: number) {
   if (P.puffT <= 0) {
     P.puffT = 0.05
     const rgt = V(Math.cos((P.yaw * Math.PI) / 180), 0, -Math.sin((P.yaw * Math.PI) / 180))
-    for (const s of [-1, 1]) puff(Vector3.add(Vector3.subtract(P.pos, Vector3.scale(f, 0.45)), Vector3.scale(rgt, s * 0.62)), G.boosting ? 0.15 : 0.1, 0.9)
-    if (G.hp < G.maxHp * 0.35) puff(Vector3.subtract(P.pos, Vector3.scale(f, 0.6)), 0.28, 1.2, true)
+    for (const s of [-1, 1]) puff(Vector3.add(Vector3.subtract(P.pos, Vector3.scale(f, 0.32)), Vector3.scale(rgt, s * 0.44)), G.boosting ? 0.1 : 0.07, 0.9)
+    if (G.hp < G.maxHp * 0.35) puff(Vector3.subtract(P.pos, Vector3.scale(f, 0.42)), 0.2, 1.2, true)
   }
   // ── the chase camera ──
   const flat = fwdOf(P.yaw, P.pitch * 0.5)
   const side = V(Math.cos((P.yaw * Math.PI) / 180), 0, -Math.sin((P.yaw * Math.PI) / 180))
-  const sway = (P.roll / MAXBANK) * 0.55
-  const want = V(P.pos.x - flat.x * 3.3 + side.x * sway, P.pos.y + 0.95 - flat.y * 3.3, P.pos.z - flat.z * 3.3 + side.z * sway)
+  const sway = (P.roll / MAXBANK) * 0.4
+  const want = V(P.pos.x - flat.x * 2.5 + side.x * sway, P.pos.y + 0.7 - flat.y * 2.5, P.pos.z - flat.z * 2.5 + side.z * sway)
   const ct = Transform.getMutable(camE)
   const k = Math.min(1, dt * 4.5)
   let cp = V(ct.position.x + (want.x - ct.position.x) * k, ct.position.y + (want.y - ct.position.y) * k, ct.position.z + (want.z - ct.position.z) * k)
@@ -512,7 +512,7 @@ function flyStep(dt: number) {
   const cg = groundY(cp.x, cp.z)
   if (cg < LAYOUT.block && cp.y < cg + 0.5) cp = V(cp.x, cg + 0.5, cp.z)
   ct.position = V(cp.x, Math.min(cp.y, CEIL + 1.5), cp.z)
-  Transform.getMutable(lookE).position = Vector3.add(Vector3.add(P.pos, Vector3.scale(f, 6)), V(0, 0.25, 0))
+  Transform.getMutable(lookE).position = Vector3.add(Vector3.add(P.pos, Vector3.scale(f, 5)), V(0, 0.2, 0))
   // instruments
   G.spd = P.speed
   G.alt = P.pos.y - LAYOUT.water
@@ -568,7 +568,7 @@ function flyStep(dt: number) {
   const lt = Transform.getMutable(lockE)
   if (lockTarget) {
     lt.position = lockTarget.pos
-    const s = G.locked ? (lockTarget.boss ? 1.5 : 0.8) : (lockTarget.boss ? 1.5 : 0.8) * (2.2 - G.lockFrac)
+    const s = G.locked ? (lockTarget.boss ? 1.1 : 0.6) : (lockTarget.boss ? 1.1 : 0.6) * (2.2 - G.lockFrac)
     lt.scale = V(s, s, s)
   } else lt.position = HIDE
   // ── missiles reload ──
@@ -693,7 +693,7 @@ function foeStep(f: Foe, dt: number) {
     f.smokeT -= dt
     if (f.smokeT <= 0) {
       f.smokeT = 0.12
-      puff(Vector3.subtract(f.pos, Vector3.scale(fw, 0.6)), 0.28, 1.0, true)
+      puff(Vector3.subtract(f.pos, Vector3.scale(fw, 0.42)), 0.2, 1.0, true)
     }
   }
   // fire: bursts when the player sits in front of the nose (bosses: any direction, close)
@@ -721,7 +721,7 @@ function missileStep(m: Missile, dt: number) {
   const tr = Transform.getMutable(m.e)
   tr.position = m.pos
   tr.rotation = Quaternion.lookRotation(m.dir)
-  tr.scale = V(0.7, 0.7, 0.7)
+  tr.scale = V(0.5, 0.5, 0.5)
   m.smokeT -= dt
   if (m.smokeT <= 0) {
     m.smokeT = 0.04
@@ -729,7 +729,7 @@ function missileStep(m: Missile, dt: number) {
   }
   for (const f of foes) {
     if (!f.alive) continue
-    if (Vector3.distance(f.pos, m.pos) < (f.boss ? 1.6 : 0.9)) {
+    if (Vector3.distance(f.pos, m.pos) < (f.boss ? 1.3 : 0.75)) {
       damageFoe(f, S.missileDmg)
       boom(m.pos, 1)
       m.life = 0
@@ -843,7 +843,7 @@ export function setupGame() {
       tr.position = o.pos
       tr.rotation = rotOf(o.yaw, o.pitch, o.roll)
       tr.scale = V(JET_SCALE, JET_SCALE, JET_SCALE)
-      Transform.getMutable(o.tag).position = V(o.pos.x, o.pos.y + 0.8, o.pos.z)
+      Transform.getMutable(o.tag).position = V(o.pos.x, o.pos.y + 0.6, o.pos.z)
     }
   })
   // connect to the save server

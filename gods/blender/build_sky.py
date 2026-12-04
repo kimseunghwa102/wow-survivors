@@ -289,10 +289,9 @@ def bake_peaks():
             p += np.sin(2 * np.pi * (f * u + r.random())) * 0.35
         return base + p
 
-    sky_lo, sky_hi = np.array((0.84, 0.90, 0.96)), np.array((0.36, 0.60, 0.92))
+    sky_lo, sky_hi = np.array((0.84, 0.90, 0.96)), np.array((0.36, 0.60, 0.92))   # sky_hi == SKY_TOP
     t = np.clip((Y - 14) / (T - 14), 0, 1)[..., None] ** 0.8
     img = sky_lo * (1 - t) + sky_hi * t
-    alpha = np.clip((T - Y) / 10.0, 0, 1)
     tex = fbm2(H, W, 60, 51)
     tex2 = fbm2(H, W, 14, 53)
     sun_dir = -1.0     # light from the left
@@ -325,9 +324,25 @@ def bake_peaks():
     inside = Y <= fr[None, :]
     green = np.array((0.11, 0.22, 0.17))[None, None, :] * (0.8 + 0.3 * tex2[..., None])
     img[inside] = (green * 0.85 + img * 0.15)[inside]
-    out = tpath('peaks.png')
-    a_ = np.dstack([(np.clip(img, 0, 1) * 255).astype(np.uint8), (alpha * 255).astype(np.uint8)])
-    Image.fromarray(a_, 'RGBA').save(out)
+    out = tpath('peaks.jpg')
+    Image.fromarray((np.clip(img, 0, 1) * 255).astype(np.uint8)).save(out, quality=90)
+    return out
+
+
+SKY_TOP = np.array((0.36, 0.60, 0.92))
+
+
+def bake_sky():
+    """the ceiling: the same blue as the top of the walls, a few soft high clouds"""
+    W, H = 640, 896
+    c = fbm2(H, W, 140, 61)
+    d = fbm2(H, W, 30, 63)
+    cl = smoothstep(0.55, 0.78, c * 0.75 + d * 0.25)
+    img = SKY_TOP[None, None, :] * (1 - cl[..., None] * 0.7) + np.array((0.95, 0.97, 1.0))[None, None, :] * cl[..., None] * 0.7
+    # stay pure sky blue near the walls so the seam vanishes
+    yy, xx = np.mgrid[0:H, 0:W]
+    out = tpath('sky.jpg')
+    Image.fromarray((np.clip(img, 0, 1) * 255).astype(np.uint8)).save(out, quality=90)
     return out
 
 
@@ -553,24 +568,55 @@ def build_nature():
 
 
 def build_walls():
-    """the painted far world on every edge of the estate, up to the height limit"""
+    """a closed box: the painted far world on every edge + a sky ceiling, all opaque, all facing inward.
+    single-sided, so seen from the sun's side they are culled and throw no shadow on the world"""
     print('walls')
     M = scene()
     unlit(M, 'peaks', bake_peaks(), 1.0)
+    unlit(M, 'sky', bake_sky(), 1.0)
+    for k in ('peaks', 'sky'):
+        M.m[k].use_backface_culling = True
     P = PB(M)
     T = L.WALL_TOP
+    want = []
     for e in L.EDGES:
-        ins = 0.03
+        ins = 0.02
         x0, z0, x1, z1 = e['x0'] + e['nx'] * ins, e['z0'] + e['nz'] * ins, e['x1'] + e['nx'] * ins, e['z1'] + e['nz'] * ins
         B = P.at((x0 + x1) / 2 + e['nx'] * 0.5, (z0 + z1) / 2 + e['nz'] * 0.5)
         if e['x0'] == e['x1']:
             u0, u1 = e['z0'] / 96, e['z1'] / 96
         else:
             u0, u1 = e['x0'] / 96, e['x1'] / 96
-        if e['nx'] < 0 or e['nz'] > 0:     # keep the painting the right way round seen from inside
-            u0, u1 = -u0, -u1
-        B.quad((x0, 0.0, z0), (x1, 0.0, z1), (x1, T, z1), (x0, T, z0), 'peaks', uv=((u0, 0), (u1, 0), (u1, 1), (u0, 1)))
+        B.quad((x0, -0.5, z0), (x1, -0.5, z1), (x1, T, z1), (x0, T, z0), 'peaks', uv=((u0, 0), (u1, 0), (u1, 1), (u0, 1)))
+    for (cx, cz) in L.CELLS:
+        x0, z0 = cx * 16 + 0.02, cz * 16 + 0.02
+        x1, z1 = cx * 16 + 15.98, cz * 16 + 15.98
+        uv = lambda x, z: ((x - L.X0) / (L.X1 - L.X0), (z - L.Z0) / (L.Z1 - L.Z0))
+        B = P.at(cx * 16 + 8, cz * 16 + 8)
+        B.quad((x0, T, z0), (x1, T, z0), (x1, T, z1), (x0, T, z1), 'sky', uv=(uv(x0, z0), uv(x1, z0), uv(x1, z1), uv(x0, z1)))
     P.emit('wall')
+    # turn every face to look inward (walls) / down (the ceiling)
+    from mathutils import Vector
+    cen = {}
+    for e in L.EDGES:
+        pass
+    for o in bpy.data.objects:
+        if o.type != 'MESH':
+            continue
+        me = o.data
+        for poly in me.polygons:
+            c = poly.center
+            n = poly.normal
+            if abs(n.z) > 0.9:                      # the ceiling (blender z = DCL y): must face down
+                good = n.z < 0
+            else:
+                x, z = -c.x, -c.y                   # back to DCL x, z
+                nd = Vector((-n.x, -n.y))           # DCL (nx, nz)
+                px, pz = x + nd.x * 0.5, z + nd.y * 0.5
+                good = L.owned(px, pz)
+            if not good:
+                poly.flip()
+        me.update()
     finish('walls')
 
 

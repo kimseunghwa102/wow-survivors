@@ -64,7 +64,7 @@ export const CEIL = LAYOUT.ceil
 export const HANGAR = V(LAYOUT.hangar[0], LAYOUT.runwayY, LAYOUT.hangar[1])
 /** where the jet waits (on the runway in front of the hangar) and where it takes off towards (+z) */
 export const PAD = V(LAYOUT.hangar[0] + 0.5, LAYOUT.runwayY + 0.32, LAYOUT.hangar[1] + 5.5)
-export const PAD_SCALE = 1.0
+export const PAD_SCALE = 0.75
 /** a closed booth under the runway where the pilot's avatar waits while the plane flies */
 export const BOOTH = V(LAYOUT.hangar[0] - 2.6, LAYOUT.runwayY + 0.1, LAYOUT.hangar[1] - 1.6)
 
@@ -84,7 +84,8 @@ export function buildWorld() {
   GltfContainer.create(ter, { src: 'models/terrain.glb', visibleMeshesCollisionMask: PHYS, invisibleMeshesCollisionMask: 0 })
   const nat = ent(undefined, V(0, 0, 0))
   GltfContainer.create(nat, { src: 'models/nature.glb', visibleMeshesCollisionMask: 0, invisibleMeshesCollisionMask: PHYS })
-  ent('models/walls.glb', V(0, 0, 0))
+  const walls = ent(undefined, V(0, 0, 0))
+  GltfContainer.create(walls, { src: 'models/walls.glb', visibleMeshesCollisionMask: PHYS, invisibleMeshesCollisionMask: 0 })
   buildLake()
 
   // the jet on the pad: click it (or the FLY button) to take off
