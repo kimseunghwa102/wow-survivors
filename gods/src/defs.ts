@@ -21,11 +21,11 @@ export const ZERO: Ups = { engine: 0, guns: 0, missile: 0, armor: 0, lock: 0 }
 /** what the upgrades do */
 export function statsOf(u: Ups) {
   return {
-    speed: 11 + 0.35 * u.engine,
+    speed: 5.5 + 0.18 * u.engine,   // the world is a miniature (metres are half-size)
     boost: 1.65,
     turn: 78 + 2.6 * u.engine,
     gunDmg: 4 + 0.9 * u.guns,
-    gunRange: 28 + 0.7 * u.guns,
+    gunRange: 14 + 0.35 * u.guns,
     gunRate: 8 + 0.2 * u.guns,
     missiles: 2 + Math.floor(u.missile / 4),
     reload: Math.max(2, 5 - 0.15 * u.missile),
@@ -33,7 +33,7 @@ export function statsOf(u: Ups) {
     hp: 100 + 15 * u.armor,
     lockTime: Math.max(0.3, 0.9 - 0.03 * u.lock),
     lockCone: 30 + u.lock,
-    lockRange: 44 + u.lock
+    lockRange: 22 + 0.5 * u.lock
   }
 }
 /** the plane evolves with the sum of all upgrade levels */
