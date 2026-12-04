@@ -19,6 +19,10 @@ def place(name, pos=(0, 0, 0), yaw=0, s=1.0):
         if o not in before and 'collider' in o.name: o.hide_render = True
     root.location = C.to_b(pos); root.rotation_euler = (0, 0, math.radians(yaw)); root.scale = (s, s, s)
 for n in ('plaza', 'walls'): place(n)
+if os.environ.get('PORTAL'):
+    px, pz = L.SPAWN[0] - 6, L.SPAWN[1] - 4
+    yaw = math.degrees(math.atan2(L.SPAWN[0] - px, L.SPAWN[1] - pz)) + 180
+    place('portal_gate', (px, 0, pz), -yaw); place('portal_vortex', (px - 0.0, 2.3, pz), -yaw)
 t = int(sys.argv[sys.argv.index('--') + 1]) if '--' in sys.argv else 0
 y = float(sys.argv[sys.argv.index('--') + 2]) if '--' in sys.argv else 6.0
 for k, h in enumerate(B[t]['floors']):

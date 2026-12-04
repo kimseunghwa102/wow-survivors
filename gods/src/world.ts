@@ -50,13 +50,18 @@ export function buildWorld() {
   text(V(ARENA.x, 0.08, ARENA.z - LAYOUT.arenaR - 1.2), 'WOW BUILDING BREAKER', 1.4, '#FFE9A8', { outline: '#3A2400' })
   // the portal home
   const [px, pz] = [LAYOUT.spawn[0] - 6, LAYOUT.spawn[1] - 4]
-  const portal = ent('models/fx_r_portal.glb', V(px, 1.8, pz), yawQ(0), V(0.7, 0.7, 0.7))
-  Tween.setRotateContinuous(portal, Quaternion.fromEulerDegrees(0, 0, -1), 60)
+  // face the spawn so arriving players look straight through the gate
+  const pyaw = Math.atan2(LAYOUT.spawn[0] - px, LAYOUT.spawn[1] - pz) * 180 / Math.PI
+  const gate = ent('models/portal_gate.glb', V(px, 0, pz), yawQ(pyaw + 180))
+  const vortex = ent('models/portal_vortex.glb', V(0, 2.3, 0), Quaternion.Identity(), V(1, 1, 1), gate)
+  Tween.setRotateContinuous(vortex, Quaternion.fromEulerDegrees(0, 0, -1), 90)
+  const glow = ent('models/portal_vortex.glb', V(0, 2.3, 0.06), Quaternion.fromEulerDegrees(0, 0, 36), V(0.75, 0.75, 1), gate)
+  Tween.setRotateContinuous(glow, Quaternion.fromEulerDegrees(0, 0, 1), 140)
   const ph = ent(undefined, V(px, 1.6, pz), Quaternion.Identity(), V(2, 3, 2))
   MeshCollider.setBox(ph, PTR)
   pointerEventsSystem.onPointerDown({ entity: ph, opts: { button: InputAction.IA_POINTER, hoverText: 'WOW Nightswarm', maxDistance: 10 } }, () => {
     void teleportTo({ worldCoordinates: { x: CASTLE.x, y: CASTLE.y } })
   })
-  langTexts.push({ e: text(V(px, 3.8, pz), '', 1.2, '#E8C8FF', { billboard: true, outline: '#14001E' }), fn: () => t('portal') })
+  langTexts.push({ e: text(V(px, 6.2, pz), '', 1.2, '#E8C8FF', { billboard: true, outline: '#14001E' }), fn: () => t('portal') })
   refreshTexts()
 }

@@ -91,14 +91,17 @@ def arena_d(x, z):
     return math.hypot(x - ARENA[0], z - ARENA[1])
 
 
-# little shops / houses of the town (x, z, w, d, yaw, floors)
-HOUSES = [
-    (6.0, 10.0, 6.0, 5.0, 90, 2), (6.0, 26.0, 6.0, 5.0, 90, 2), (6.0, 40.0, 6.0, 5.0, 90, 1),
-    (10.5, 62.0, 6.0, 5.0, 0, 2), (24.0, 74.5, 7.0, 5.0, 180, 2), (44.0, 74.5, 7.0, 5.0, 180, 1), (58.5, 66.0, 5.0, 6.0, 270, 2),
-    (24.0, 52.5, 6.0, 4.5, 0, 1),
-    (72.0, -26.0, 6.0, 5.0, 0, 2), (72.0, 10.0, 6.0, 5.0, 270, 1), (22.0, -10.0, 5.0, 6.0, 90, 2), (22.0, 10.0, 5.0, 6.0, 90, 1),
-    (38.0, -27.0, 6.0, 4.5, 0, 1),
+# rows of machiya (town houses) along the walls: x0, z0, x1, z1 of the row's footprint, the side the shop fronts face
+ROWS = [
+    (0.4, 1.0, 6.4, 46.5, 'e'),       # the west street, fronts face east onto the road
+    (2.0, 73.6, 63.6, 79.6, 's'),     # the north row, fronts face south onto the garden
+    (49.0, -31.6, 79.6, -25.6, 'n'),  # the south-east row
+    (73.6, 0.4, 79.6, 15.6, 'w'),     # the east corner
+    (17.4, -15.6, 23.4, 15.0, 'w'),   # the south-west block, fronts face the street
 ]
+ROAD = (7.2, 15.4, 0.3, 47.0)          # the west street's asphalt: x0, x1, z0, z1
+POLES = [(7.6, z) for z in (4.0, 14.0, 24.0, 34.0, 44.0)] + [(x, 72.6) for x in (10.0, 26.0, 42.0, 58.0)]
+HOUSES = [(0.5 * (r[0] + r[2]), 0.5 * (r[1] + r[3]), r[2] - r[0], r[3] - r[1], 0, 0) for r in ROWS]   # footprints (for keeping trees out)
 HOUSES0 = HOUSES
 
 # sakura trees, each one inside its own parcel
@@ -132,6 +135,9 @@ LANTERNS = [(round(ARENA[0] + math.cos(a) * (ARENA_R + 1.6), 2), round(ARENA[1] 
 SHRINE = (34.0, 66.0)
 POND = (46.0, 60.0, 5.0)
 GATE = (48.0, -19.5)
+
+
+SAKURA = [t for t in SAKURA if not (ROAD[0] - 2.5 < t[0] < ROAD[1] + 2.5 and t[1] < ROAD[3] + 2)]
 
 
 def write_ts():

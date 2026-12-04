@@ -712,6 +712,81 @@ def render_sword_icons():
         bpy.ops.render.render(write_still=True)
 
 
+def build_portal():
+    """the gate to WOW Nightswarm: a black-lacquer torii with gold caps, stone steps, two lanterns; a swirling violet vortex inside"""
+    print('portal')
+    M = scene()
+    M.add('lacq', '#1A0E18', rough=0.35)
+    M.add('vermil', '#7A1630', rough=0.5)
+    M.add('goldP', '#E8B84A', rough=0.3, metal=1.0)
+    M.add('stoneP', '#8A8680', rough=0.9)
+    M.add('runeP', '#C890FF', emit='#B070FF', strength=5)
+    M.add('lampP', '#FFE2B0', emit='#FFC870', strength=3)
+    B = Builder(M)
+    for x in (-1.9, 1.9):
+        B.cyl(x, 0.4, 0, 0.24, 4.6, 'vermil', seg=16)
+        B.cyl(x, 0.4, 0, 0.3, 0.35, 'goldP', seg=16)
+        B.cyl(x, 4.0, 0, 0.27, 0.12, 'goldP', seg=16)
+        B.box(x, 0.2, 0, 0.9, 0.4, 0.9, 'stoneP')
+        # rune strips up the posts
+        for k in range(5):
+            B.box(x, 1.2 + k * 0.6, -0.25, 0.08, 0.3, 0.02, 'runeP')
+    B.box(0, 4.0, 0, 4.9, 0.3, 0.32, 'vermil')
+    B.box(0, 4.35, 0, 0.35, 0.5, 0.2, 'lacq')
+    B.box(0, 4.36, -0.11, 0.24, 0.36, 0.02, 'goldP')
+    # the curved top beam (kasagi): segments rising at the ends
+    n = 12
+    for i in range(n):
+        t0 = -1 + 2 * i / n
+        t1 = -1 + 2 * (i + 1) / n
+        x0, x1 = t0 * 3.2, t1 * 3.2
+        y0, y1 = 4.75 + 0.35 * t0 * t0, 4.75 + 0.35 * t1 * t1
+        vs = [(x0, y0, -0.35), (x1, y1, -0.35), (x1, y1 + 0.4, -0.35), (x0, y0 + 0.4, -0.35),
+              (x0, y0, 0.35), (x1, y1, 0.35), (x1, y1 + 0.4, 0.35), (x0, y0 + 0.4, 0.35)]
+        B.faces(B.a('lacq'), vs, [[0, 1, 2, 3], [5, 4, 7, 6], [3, 2, 6, 7], [4, 5, 1, 0], [1, 5, 6, 2], [4, 0, 3, 7]])
+        B.box((x0 + x1) / 2, (y0 + y1) / 2 + 0.43, 0, abs(x1 - x0) + 0.02, 0.06, 0.72, 'goldP')
+    # stone steps and a pair of lanterns
+    B.box(0, 0.1, -0.6, 5.6, 0.2, 2.2, 'stoneP')
+    B.box(0, 0.05, -1.9, 4.6, 0.1, 0.8, 'stoneP')
+    for x in (-3.4, 3.4):
+        B.box(x, 0.3, -0.6, 0.7, 0.6, 0.7, 'stoneP')
+        B.cyl(x, 0.6, -0.6, 0.14, 0.8, 'stoneP', seg=8)
+        B.box(x, 1.65, -0.6, 0.6, 0.5, 0.6, 'lampP')
+        B.box(x, 2.0, -0.6, 0.85, 0.15, 0.85, 'stoneP')
+        B.box(x, 2.15, -0.6, 0.35, 0.2, 0.35, 'stoneP')
+    # a glowing rune circle on the floor
+    B.ring(0, 0.21, -0.6, 1.5, 1.65, 0.02, 'runeP', seg=40)
+    B.emit('portal_gate')
+    finish('portal_gate')
+    # the vortex: spiral arms in the x-y plane, centred at the origin (spins around z)
+    M = scene()
+    M.add('vortA', '#B880FF', emit='#9A50FF', strength=6)
+    M.add('vortB', '#FFFFFF', emit='#E8D0FF', strength=9)
+    M.add('vortC', '#3A0A6A', emit='#2A0050', strength=2)
+    B = Builder(M)
+    B.faces(B.a('vortC'), [(math.cos(a) * 1.7, math.sin(a) * 1.9, 0.02) for a in np.linspace(0, 2 * math.pi, 33)[:-1]],
+            [list(range(32)), list(range(31, -1, -1))])
+    for arm in range(5):
+        vs, fs = [], []
+        seg = 28
+        for i in range(seg + 1):
+            t = i / seg
+            a = arm * 2 * math.pi / 5 + t * 3.4
+            r = 0.15 + 1.55 * t
+            w = 0.05 + 0.22 * math.sin(math.pi * t)
+            vs.append((math.cos(a) * r, math.sin(a) * r * 1.12, 0))
+            vs.append((math.cos(a + w / max(r, 0.2)) * (r + w * 0.4), math.sin(a + w / max(r, 0.2)) * (r + w * 0.4) * 1.12, 0))
+        for i in range(seg):
+            q = i * 2
+            fs.append([q, q + 2, q + 3, q + 1])
+            fs.append([q + 1, q + 3, q + 2, q])
+        B.faces(B.a('vortA' if arm % 2 else 'vortB'), vs, fs)
+    B.sphere(0, 0, 0, 0.28, 'vortB', lon=10, lat=6, rz=0.06)
+    B.emit('portal_vortex')
+    finish('portal_vortex')
+
+
+
 def build_fx():
     print('fx')
     # the slash: a glowing crescent in the x-y plane (faces z)
@@ -913,13 +988,198 @@ def build_plaza():
         B.faces(B.a('water'), [(px, 0.06, pz), (px + math.cos(a1) * pr, 0.06, pz + math.sin(a1) * pr), (px + math.cos(a0) * pr, 0.06, pz + math.sin(a0) * pr)], [[0, 1, 2]])
         sx2, sz2 = px + math.cos(a0) * (pr + 0.3), pz + math.sin(a0) * (pr + 0.3)
         B.box(sx2, 0.15, sz2, 0.9, 0.3, 0.7, 'stone', yaw=-math.degrees(a0))
+    town_mats(M)
+    build_town(M, P)
     P.emit('plaza')
-    # houses: one object each (they may span two parcels of the estate)
-    for (x, z, w, d, yaw, fl) in L.HOUSES:
-        B = Builder(M)
-        house(B, x, z, w, d, yaw, fl)
-        B.emit(f'house_{int(x)}_{int(z)}')
     finish('plaza')
+
+
+# ───────────────────────── the town: machiya rows, the street, poles, lanterns ─────────────────────────
+def tex_asphalt():
+    n = 512
+    a = tileable(fbm2(n, n, 40, 101))
+    b = tileable(fbm2(n, n, 2.5, 102))
+    c = np.array((0.23, 0.235, 0.25))[None, None, :] * (0.85 + 0.25 * a[..., None]) * (0.85 + 0.3 * b[..., None])
+    return save_tex('asphalt.jpg', c)
+
+
+def town_mats(M):
+    M.add('asphalt', '#ffffff', rough=0.92, tex=tex_asphalt(), tile=6.0)
+    for k, c in (('woodD', '#2E1E16'), ('woodM', '#5A3A24'), ('woodL', '#8A6440'), ('plasterB', '#E8DCC4'), ('indigo', '#24345A'),
+                 ('noren2', '#B8281E'), ('noren3', '#EDE6D6'), ('curb', '#9A968E'), ('poleC', '#A8A49C'), ('wire', '#1A1A1A'),
+                 ('vend', '#E8E8EC'), ('vendR', '#C8281E'), ('vendB', '#2E6FD0'), ('pot', '#7A4A30'), ('leaf', '#3E7A34'), ('line', '#EDEDED'),
+                 ('signY', '#E8C04A'), ('signW', '#F4F0E6')):
+        M.add(k, c, rough=0.8)
+    M.add('chochinR', '#E8402A', emit='#FF5A30', strength=2.2)
+    M.add('chochinW', '#FFF2D8', emit='#FFE0A0', strength=1.8)
+    M.add('vendGlow', '#DDEEFF', emit='#BFE0FF', strength=1.6)
+    M.add('lampG', '#FFF4D0', emit='#FFE6A0', strength=3)
+
+
+def frame_to_world(x0, z0, x1, z1, face):
+    """a row's local frame: u along the street, v back from the front (0 = front), returns fn(u, y, v) -> (x, y, z), length, depth"""
+    if face == 'e':
+        return (lambda u, y, v: (x1 - v, y, z0 + u)), z1 - z0, x1 - x0
+    if face == 'w':
+        return (lambda u, y, v: (x0 + v, y, z1 - u)), z1 - z0, x1 - x0
+    if face == 's':
+        return (lambda u, y, v: (x0 + u, y, z0 + v)), x1 - x0, z1 - z0
+    return (lambda u, y, v: (x1 - u, y, z1 - v)), x1 - x0, z1 - z0
+
+
+def lbox(B, F, u, y, v, su, sy, sv, m):
+    """an axis-aligned box given in a row's frame"""
+    a = F(u - su / 2, y - sy / 2, v - sv / 2)
+    b = F(u + su / 2, y + sy / 2, v + sv / 2)
+    B.box2(min(a[0], b[0]), min(a[1], b[1]), min(a[2], b[2]), max(a[0], b[0]), max(a[1], b[1]), max(a[2], b[2]), m)
+
+
+def lquad(B, F, pts, m):
+    B.faces(B.a(m), [F(*p) for p in pts], [[0, 1, 2, 3], [3, 2, 1, 0]])
+
+
+def machiya(B, F, u0, w, d, floors, rng):
+    """one town house: lattice ground floor, little eave, upper floor with slit windows, tiled gable roof, lanterns, noren"""
+    fh = 3.0
+    wood = ('woodD', 'woodM')[int(rng.random() * 2)]
+    plaster = ('plaster', 'plasterB')[int(rng.random() * 2)]
+    uc = u0 + w / 2
+    for f in range(floors):
+        y = f * fh
+        lbox(B, F, uc, y + fh / 2, d / 2 + 0.3, w - 0.1, fh, d - 0.6, plaster)
+        # posts at both ends of the front
+        for q in (u0 + 0.12, u0 + w - 0.12):
+            lbox(B, F, q, y + fh / 2, 0.25, 0.22, fh, 0.22, wood)
+        lbox(B, F, uc, y + fh - 0.12, 0.25, w, 0.22, 0.24, wood)
+        if f == 0:
+            # koshi lattice over the front, a sliding door in the middle
+            n = int((w - 0.6) / 0.11)
+            for i in range(n):
+                uu = u0 + 0.3 + i * 0.11
+                if abs(uu - uc) < 0.6:
+                    continue
+                lbox(B, F, uu, 1.15, 0.28, 0.045, 1.9, 0.05, wood)
+            lbox(B, F, uc - 0.3, 1.0, 0.3, 0.55, 2.0, 0.05, 'woodL')
+            lbox(B, F, uc + 0.3, 1.0, 0.32, 0.55, 2.0, 0.05, 'paper')
+            lbox(B, F, uc, 2.15, 0.3, w - 0.4, 0.08, 0.06, wood)
+            nc = ('indigo', 'noren2', 'noren3')[int(rng.random() * 3)]
+            for k in range(3):     # the noren curtain, split in three
+                lbox(B, F, uc - 0.4 + k * 0.4, 2.1, 0.18, 0.36, 0.7, 0.02, nc)
+            # a stone step + a potted pine
+            lbox(B, F, uc, 0.06, -0.15, 1.6, 0.12, 0.5, 'stone')
+            if rng.random() > 0.4:
+                pu = u0 + 0.6
+                lbox(B, F, pu, 0.25, -0.3, 0.45, 0.5, 0.45, 'pot')
+                lbox(B, F, pu, 0.75, -0.3, 0.6, 0.5, 0.6, 'leaf')
+            # red / white lanterns
+            ch = 'chochinR' if rng.random() > 0.4 else 'chochinW'
+            for q in (u0 + 0.7, u0 + w - 0.7):
+                x, yy, z = F(q, 2.35, -0.25)
+                B.cyl(x, yy - 0.28, z, 0.17, 0.5, ch, seg=8)
+                B.box(x, yy + 0.24, z, 0.08, 0.06, 0.08, 'woodD')
+            # a shop sign on the eave
+            if rng.random() > 0.35:
+                lbox(B, F, uc, fh + 0.55, -0.55, min(2.4, w - 1.0), 0.5, 0.08, ('signW', 'signY', 'woodL')[int(rng.random() * 3)])
+                for k in range(3):
+                    lbox(B, F, uc - 0.6 + k * 0.6, fh + 0.55, -0.6, 0.32, 0.3, 0.02, 'woodD')
+        else:
+            # mushiko slit windows in the plaster
+            for k in range(4):
+                lbox(B, F, uc - 0.75 + k * 0.5, y + 1.5, 0.27, 0.08, 0.9, 0.04, 'woodD')
+            lbox(B, F, uc, y + 1.5, 0.29, 2.0, 1.0, 0.02, 'dark')
+            lbox(B, F, uc, y + 0.15, 0.25, w, 0.3, 0.3, wood)
+        if f < floors - 1:
+            # the little tiled eave between the floors
+            lquad(B, F, [(u0 - 0.05, y + fh + 0.05, -0.9), (u0 + w + 0.05, y + fh + 0.05, -0.9), (u0 + w + 0.05, y + fh + 0.55, 0.3), (u0 - 0.05, y + fh + 0.55, 0.3)], 'rooftile')
+    y = floors * fh
+    # the main roof: a gable whose eaves face the street
+    rid = d * 0.5 + 0.3
+    lquad(B, F, [(u0 - 0.1, y, -0.8), (u0 + w + 0.1, y, -0.8), (u0 + w + 0.1, y + 1.7, rid), (u0 - 0.1, y + 1.7, rid)], 'rooftile')
+    lquad(B, F, [(u0 - 0.1, y + 1.7, rid), (u0 + w + 0.1, y + 1.7, rid), (u0 + w + 0.1, y, d + 0.2), (u0 - 0.1, y, d + 0.2)], 'rooftile')
+    lbox(B, F, uc, y + 1.75, rid, w + 0.3, 0.2, 0.3, 'rooftile')
+    for (uu,) in ((u0 + 0.06,), (u0 + w - 0.06,)):
+        B.faces(B.a(plaster), [F(uu, y, 0.3), F(uu, y, d - 0.3), F(uu, y + 1.6, rid)], [[0, 1, 2], [2, 1, 0]])
+
+
+def build_town(M, P):
+    rng = np.random.default_rng(31)
+    for (x0, z0, x1, z1, face) in L.ROWS:
+        F, length, depth = frame_to_world(x0, z0, x1, z1, face)
+        u = 0.0
+        while u < length - 3.0:
+            w = 4.0 + rng.random() * 2.0
+            w = min(w, length - u)
+            # keep every house inside one parcel
+            a, b = F(u, 0, 0), F(u + w, 0, depth)
+            pa, pb = (math.floor(min(a[0], b[0]) / 16), math.floor(min(a[2], b[2]) / 16)), (math.floor((max(a[0], b[0]) - 0.01) / 16), math.floor((max(a[2], b[2]) - 0.01) / 16))
+            if pa != pb:
+                # cut the house at the parcel line
+                cut = None
+                for t in np.arange(0.5, w, 0.25):
+                    c = F(u + t, 0, 0)
+                    if (math.floor(c[0] / 16), math.floor(c[2] / 16)) != (math.floor(a[0] / 16) if face in ('s', 'n') else math.floor(a[0] / 16), math.floor(a[2] / 16) if face in ('e', 'w') else math.floor(a[2] / 16)):
+                        cut = t - 0.25
+                        break
+                w = max(1.5, cut if cut else w)
+            mid = F(u + w / 2, 0, depth / 2)
+            B = P.at(mid[0], mid[2])
+            if w >= 3.0:
+                machiya(B, F, u + 0.05, w - 0.1, depth, 2 if rng.random() > 0.25 else 3, rng)
+            u += w
+    # the west street: asphalt, curbs, a centre line
+    rx0, rx1, rz0, rz1 = L.ROAD
+    zz = rz0
+    while zz < rz1:
+        z2 = min(rz1, (math.floor(zz / 16) + 1) * 16 - 0.01)
+        B = P.at((rx0 + rx1) / 2, (zz + z2) / 2)
+        B.quad((rx0, 0.015, zz), (rx0, 0.015, z2), (rx1, 0.015, z2), (rx1, 0.015, zz), 'asphalt')
+        B.box2(rx0 - 0.25, 0, zz, rx0, 0.14, z2, 'curb')
+        for k in np.arange(zz + 1.0, z2 - 1.0, 3.0):
+            B.box((rx0 + rx1) / 2, 0.02, k + 0.75, 0.12, 0.01, 1.5, 'line')
+        zz = z2 + 0.01
+    # utility poles with wires + paper-lantern strings across the street
+    for i, (x, z) in enumerate(L.POLES):
+        B = P.at(x, z)
+        B.cyl(x, 0, z, 0.16, 8.5, 'poleC', seg=8, r_top=0.12)
+        B.box(x, 7.6, z, 1.6, 0.1, 0.12, 'poleC') if x < 16 else B.box(x, 7.6, z, 0.12, 0.1, 1.6, 'poleC')
+        B.cyl(x + (0.35 if x < 16 else 0), 6.6, z + (0 if x < 16 else 0.35), 0.22, 0.6, 'poleC', seg=8)
+        B.box(x, 3.6, z, 0.18, 0.16, 0.18, 'lampG')
+    west = [p for p in L.POLES if p[0] < 16]
+    for a, b in zip(west, west[1:]):
+        for off in (-0.6, 0.6):
+            n = 10
+            for k in range(n):
+                t0, t1 = k / n, (k + 1) / n
+                za, zb = a[1] + (b[1] - a[1]) * t0, a[1] + (b[1] - a[1]) * t1
+                sag = 0.6 * (math.sin(math.pi * t0) + math.sin(math.pi * t1)) / 2
+                if math.floor(za / 16) != math.floor(zb / 16):
+                    continue
+                B = P.at(a[0], (za + zb) / 2)
+                B.box(a[0] + off, 7.55 - sag, (za + zb) / 2, 0.025, 0.025, abs(zb - za), 'wire')
+    # lantern strings over the street (from house eaves to poles)
+    for (x, z) in west:
+        for k in range(7):
+            t = (k + 0.5) / 7
+            lx = x - 0.3 - t * (x - 6.6)
+            ly = 4.4 - 0.45 * math.sin(math.pi * t)
+            B = P.at(lx, z)
+            B.cyl(lx, ly - 0.17, z, 0.14, 0.34, 'chochinR' if k % 2 else 'chochinW', seg=8)
+            B.box(lx, ly + 0.2, z, 0.02, 0.1, 0.02, 'wire')
+        B = P.at((x + 6.6) / 2, z)
+        B.box((x + 6.6) / 2, 4.35, z, x - 6.6, 0.015, 0.015, 'wire')
+    # vending machines, benches, bicycles at the street side
+    for (x, z) in ((13.8, 8.0), (13.8, 30.0), (60.0, 70.6), (52.0, -24.4)):
+        B = P.at(x, z)
+        face = -1 if x < 16 else 1
+        B.box(x, 0.9, z, 0.75, 1.8, 0.7, 'vend')
+        B.box(x - 0.36 * (1 if x < 16 else 0), 1.15, z + (0 if x < 16 else -0.36), 0.03 if x < 16 else 0.6, 0.9, 0.6 if x < 16 else 0.03, 'vendGlow')
+        B.box(x, 1.75, z, 0.78, 0.12, 0.72, 'vendR' if z > 10 else 'vendB')
+    for (x, z) in ((14.0, 20.0), (14.0, 40.0)):
+        B = P.at(x, z)
+        B.box(x, 0.42, z, 0.45, 0.06, 1.6, 'woodL')
+        for q in (-0.65, 0.65):
+            B.box(x, 0.2, z + q, 0.4, 0.4, 0.08, 'woodD')
+
 
 
 def build_walls():
@@ -1069,7 +1329,7 @@ def draw_ui():
         save(im, 256, name + '.png')
 
 
-PARTS = {'swordicons': render_sword_icons, 'ui': draw_ui, 'plaza': build_plaza, 'walls': build_walls, 'buildings': build_buildings, 'debris': build_debris, 'swords': build_swords, 'fx': build_fx}
+PARTS = {'swordicons': render_sword_icons, 'ui': draw_ui, 'plaza': build_plaza, 'walls': build_walls, 'buildings': build_buildings, 'debris': build_debris, 'swords': build_swords, 'fx': build_fx, 'portal': build_portal}
 
 if __name__ == '__main__':
     L.write_ts()
