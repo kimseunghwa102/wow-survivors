@@ -3,16 +3,17 @@
 // If it lands you lose a heart. Smash it completely for a bonus; the next one is tougher and faster.
 import {
   engine, Entity, Transform, GltfContainer, Tween, EasingFunction, inputSystem, InputAction, PointerEventType, AvatarAttach,
-  AvatarAnchorPointType, AvatarLocomotionSettings, executeTask
+  AvatarAnchorPointType, AvatarLocomotionSettings, executeTask, MeshRenderer, Material, MaterialTransparencyMode, PlayerIdentityData,
+  TextShape
 } from '@dcl/sdk/ecs'
-import { Vector3, Quaternion } from '@dcl/sdk/math'
+import { Vector3, Quaternion, Color4 } from '@dcl/sdk/math'
 import { getPlayer } from '@dcl/sdk/players'
-import { ZERO, Ups, Stat, statsOf, tierOf, upCost, SKY, fmt } from './defs'
+import { swordStats, swordPrice, floorGold, buildingGold, floorHp, JUMP, GUARDS, BB, fmt } from './defs'
 import * as api from './api'
 import type { Top } from './api'
 import { BUILDINGS } from './buildings'
 import { LAYOUT } from './layout'
-import { V, ent, HIDE, ARENA } from './world'
+import { V, ent, HIDE, ARENA, text, setText } from './world'
 import { play } from './sfx'
 import { t } from './i18n'
 
@@ -23,13 +24,13 @@ export const G = {
   online: false,
   guest: false,
   bank: 0,
-  ups: { ...ZERO } as Ups,
+  sword: 0,
   best: 0,
-  kills: 0,
+  floors: 0,
   top: [] as Top[],
   langOpen: true,
   rulesOpen: true,
-  dojoOpen: false,
+  shopOpen: false,
   playing: false,
   hearts: 3,
   stage: 1,
@@ -44,6 +45,9 @@ export const G = {
   btype: 0,
   danger: 0,          // 0..1 how close the building is to landing
   inRing: false,
+  hint: '' as '' | 'goRing' | 'wait' | 'jump' | 'slash' | 'guard',
+  me: { x: 0, z: 0 },
+  others: [] as { x: number; z: number }[],
   banner: '',
   bannerT: 0,
   msg: '',
@@ -137,10 +141,11 @@ const B = {
   mat: 'plaster',
   alive: false,
   shakeT: 0,
-  spin: 0
+  spin: 0,
+  vy: 0             // vertical speed: negative = falling; a guard or a hit throws it up and it eases back to falling
 }
 const WIDTH = [9, 8.6, 8, 9.4, 7.2]
-let S = statsOf(ZERO)
+let S = swordStats(0)
 
 function clearBuilding() {
   for (const f of B.floors) engine.removeEntity(f.e)
@@ -155,8 +160,7 @@ function spawnBuilding(stage: number, preview = false) {
   G.btype = type
   B.mat = def.debris
   B.halfW = WIDTH[type] / 2
-  const hpMul = [1, 1.25, 1.5, 1.8, 2.1][type] * (1 + loop * 0.9)
-  const hp = Math.round((2 + stage * 0.7) * hpMul)
+  const hp = Math.max(1, Math.round(floorHp(stage, type) * 10) / 10)
   let off = 0
   def.floors.forEach((h, k) => {
     const e = ent(undefined, V(0, off, 0), Quaternion.Identity(), V(1, 1, 1), B.root)
@@ -166,7 +170,8 @@ function spawnBuilding(stage: number, preview = false) {
   })
   B.i0 = 0
   B.bottom = preview ? 30 : LAYOUT.dropY
-  B.speed = Math.min(4.2, 0.95 + stage * 0.2) * (1 + loop * 0.25)
+  B.speed = Math.min(6, 2.1 + stage * 0.13) * (1 + loop * 0.1)
+  B.vy = 0
   B.alive = true
   G.floorsLeft = B.floors.length
   G.floorHp = 1
@@ -190,11 +195,12 @@ function breakFloor() {
   rubble(c, B.halfW, B.mat, 9)
   for (let k = 0; k < 4; k++) puffDust(V(c.x + rnd(-B.halfW, B.halfW), c.y + rnd(-1, 1), c.z + rnd(-B.halfW, B.halfW)), rnd(2.5, 4.5))
   play('s_break', rnd(0.9, 1.1))
-  const gold = SKY.droneGold[0] + SKY.droneGold[1] * G.stage
+  const gold = floorGold(G.stage)
   G.earned += gold
+  floatText(V(ARENA.x, B.bottom + 1, ARENA.z - B.halfW - 0.5), `+${fmt(gold)}`)
   G.runFloors++
   G.score += 100 * G.stage
-  pending.kills++
+  pending.floors++
   B.bottom += f.h
   B.i0++
   G.floorsLeft = B.floors.length - B.i0
@@ -203,11 +209,10 @@ function breakFloor() {
 function demolished() {
   B.alive = false
   boomCenter()
-  const g = SKY.bossGold[0] + SKY.bossGold[1] * G.stage
+  const g = buildingGold(G.stage)
   G.earned += g
   G.score += 1000 * G.stage
-  pending.kills++
-  pending.boss++
+  pending.buildings++
   play('s_clear')
   banner(t('cleared', { g: fmt(g) }), 2.6)
   later(2.6, () => {
@@ -223,6 +228,59 @@ function boomCenter() {
   for (let k = 0; k < 6; k++) puffDust(V(ARENA.x + rnd(-4, 4), rnd(2, 10) + Math.max(0, B.bottom - 10), ARENA.z + rnd(-4, 4)), rnd(4, 7), 2)
 }
 
+// where it will land: a red footprint on the ring that darkens as it comes down
+let markE: Entity
+let markLv = -1
+function marker() {
+  const tr = Transform.getMutable(markE)
+  tr.position = V(ARENA.x, 0.09, ARENA.z)
+  const lv = Math.round(G.danger * 8)
+  if (lv === markLv) return
+  markLv = lv
+  Material.setPbrMaterial(markE, {
+    albedoColor: Color4.create(1, 0.15, 0.1, 0.12 + 0.5 * G.danger),
+    emissiveColor: Color4.create(1, 0.2, 0.1, 1),
+    emissiveIntensity: 0.4 + G.danger,
+    transparencyMode: MaterialTransparencyMode.MTM_ALPHA_BLEND
+  })
+  tr.scale = V(B.halfW * 2 + 1, B.halfW * 2 + 1, 1)
+}
+/** what to do right now, in plain words */
+function hints(p: Vector3) {
+  if (!G.playing || !B.alive) {
+    G.hint = ''
+    return
+  }
+  const head = p.y + 1.8
+  const gap = B.bottom - head
+  if (!underBuilding(p)) G.hint = 'goRing'
+  else if (G.danger > 0.82 && G.guards > 0 && B.vy < 0) G.hint = 'guard'
+  else if (gap <= S.reach) G.hint = 'slash'
+  else if (gap <= S.reach + JUMP) G.hint = 'jump'
+  else G.hint = 'wait'
+}
+let othersT = 0
+function others() {
+  othersT -= 1
+  if (othersT > 0) return
+  othersT = 10
+  const out: { x: number; z: number }[] = []
+  for (const [e, , tr] of engine.getEntitiesWith(PlayerIdentityData, Transform)) {
+    if (e === engine.PlayerEntity) continue
+    out.push({ x: tr.position.x, z: tr.position.z })
+  }
+  G.others = out
+}
+let floats: Entity[] = []
+let floatI = 0
+function floatText(p: Vector3, s: string) {
+  const e = floats[floatI]
+  floatI = (floatI + 1) % floats.length
+  setText(e, s)
+  Tween.createOrReplace(e, { mode: Tween.Mode.Move({ start: p, end: V(p.x, p.y + 3, p.z) }), duration: 1100, easingFunction: EasingFunction.EF_EASEOUTQUAD })
+  later(1.15, () => (Transform.getMutable(e).position = HIDE))
+}
+
 // ───────────────────────── the player ─────────────────────────
 let swordE: Entity
 let swordModel: Entity
@@ -233,14 +291,14 @@ function setSword(tier: number) {
   GltfContainer.createOrReplace(swordModel, { src: `models/sword_${tier}.glb`, visibleMeshesCollisionMask: 0, invisibleMeshesCollisionMask: 0 })
 }
 function applyStats() {
-  S = statsOf(G.ups)
-  G.maxGuards = S.guards
-  setSword(tierOf(G.ups))
+  S = swordStats(G.sword)
+  G.maxGuards = GUARDS
+  setSword(G.sword)
   AvatarLocomotionSettings.createOrReplace(engine.PlayerEntity, {
-    jumpHeight: S.jump,
-    runJumpHeight: S.jump,
-    runSpeed: S.run,
-    jogSpeed: S.run * 0.75,
+    jumpHeight: JUMP,
+    runJumpHeight: JUMP,
+    runSpeed: 9,
+    jogSpeed: 7,
     hardLandingCooldown: 0
   })
 }
@@ -268,7 +326,7 @@ export function slash() {
   if (underBuilding(p) && gap <= S.reach && gap > -1.2) {
     f.hp -= S.power
     G.floorHp = Math.max(0, f.hp / f.max)
-    B.bottom += 0.22                       // every hit knocks it up a little
+    B.vy += 0.9                             // every hit slows it a little
     B.shakeT = 0.12
     spark(V(p.x + rnd(-0.6, 0.6), B.bottom + 0.1, p.z + rnd(-0.6, 0.6)))
     puffDust(V(p.x, B.bottom, p.z), 1.4, 0.7)
@@ -293,7 +351,7 @@ function tryGuard() {
   }
   G.guards--
   guardCool = 0.6
-  B.bottom += S.push
+  B.vy = 15                                // thrown up, then it eases back into the fall
   B.shakeT = 0.25
   play('s_guard')
   banner(t('guarded'), 1)
@@ -306,14 +364,15 @@ export function startGame() {
   applyStats()
   G.playing = true
   G.results = null
-  G.dojoOpen = false
+  G.shopOpen = false
+  sentStage = 1
   G.hearts = 3
   G.stage = 1
   G.score = 0
   G.earned = 0
   G.runFloors = 0
   G.guards = G.maxGuards
-  pending.kills = pending.boss = 0
+  pending.floors = pending.buildings = 0
   spawnBuilding(1)
   banner(t('incoming'), 2)
   play('s_wave')
@@ -321,7 +380,7 @@ export function startGame() {
   if (!G.guest && G.online)
     executeTask(async () => {
       try {
-        await api.takeoff(G.name)
+        await api.start(G.name)
       } catch {}
     })
 }
@@ -333,7 +392,8 @@ function landed() {
   banner(t('landed'), 2)
   B.shakeT = 0.4
   if (G.hearts <= 0) return gameOver()
-  B.bottom = 16 + Math.random() * 4
+  B.bottom = 0.2
+  B.vy = 17                                // it bounces back up into the sky
 }
 function gameOver() {
   G.playing = false
@@ -348,51 +408,51 @@ function gameOver() {
 }
 
 // ───────────────────────── saving ─────────────────────────
-const pending = { kills: 0, boss: 0 }
+const pending = { floors: 0, buildings: 0 }
 let flushAt = Date.now()
 let flushT = 0
+let sentStage = 1
 async function flush(force = false) {
   if (G.guest || !G.online) return
-  if (!force && pending.kills === 0) return
-  // the server allows about one kill per 1.2 s since the last claim: send what fits, keep the rest for later
+  if (!force && pending.floors === 0) return
+  // the server allows one floor per 0.3 s and one building per 5 s since the last claim: send what fits, keep the rest
   const sec = (Date.now() - flushAt) / 1000
-  const kills = Math.min(pending.kills, Math.floor(sec / 1.2) + 1)
-  const boss = Math.min(pending.boss, kills, Math.floor(sec / 20) + 1)
-  if (kills <= 0 && !force) return
-  pending.kills -= kills
-  pending.boss -= boss
+  const floors = Math.min(pending.floors, Math.floor(sec / BB.minFloorSec) + 1)
+  const buildings = Math.min(pending.buildings, floors, Math.floor(sec / BB.minBuildingSec) + 1)
+  if (floors <= 0 && !force) return
+  pending.floors -= floors
+  pending.buildings -= buildings
+  const stage = Math.min(G.stage, sentStage + buildings)
   flushAt = Date.now()
   try {
-    const me = await api.reward(G.name, { kills, boss, waves: 0, wave: Math.max(1, G.stage), wingman: false })
+    const me = await api.reward(G.name, { floors, buildings, stage })
+    if (typeof me.stage === 'number') sentStage = me.stage
     if (typeof me.bank === 'number') G.bank = me.bank
     if (me.top) G.top = me.top
     if (typeof me.best === 'number') G.best = Math.max(G.best, me.best)
   } catch {
-    pending.kills += kills
-    pending.boss += boss
+    pending.floors += floors
+    pending.buildings += buildings
   }
 }
 
-// ───────────────────────── upgrades ─────────────────────────
-export function buyUp(stat: Stat) {
+// ───────────────────────── the sword shop ─────────────────────────
+export function buySword(k: number) {
   if (G.busy) return
   if (G.guest) return banner(t('guest'), 3)
-  if (G.bank < upCost(G.ups[stat])) return
+  if (k !== G.sword + 1 || G.bank < swordPrice(k)) return
   G.busy = true
   executeTask(async () => {
     try {
-      const r = await api.upgrade(G.name, stat)
-      if (r.ups) {
-        const before = tierOf(G.ups)
-        G.ups = r.ups
-        G.bank = r.bank
-        if (r.ok === false) G.msg = String(r.error ?? '')
-        else {
-          G.msg = ''
-          play('s_level')
-          applyStats()
-          if (tierOf(G.ups) > before) banner(t('evolved'), 3)
-        }
+      const r = await api.buy(G.name, k)
+      if (typeof r.bank === 'number') G.bank = r.bank
+      if (r.ok === false) G.msg = String(r.error ?? '')
+      else {
+        G.msg = ''
+        G.sword = r.sword
+        play('s_level')
+        applyStats()
+        banner(t('newSword'), 3)
       }
     } catch (e: any) {
       G.msg = String(e?.message ?? e).slice(0, 60)
@@ -416,8 +476,10 @@ function step(dt: number) {
   guardCool = Math.max(0, guardCool - dt)
   const p = playerPos()
   G.inRing = Math.hypot(p.x - ARENA.x, p.z - ARENA.z) < LAYOUT.arenaR
+  G.me = { x: p.x, z: p.z }
+  others()
   // keyboard: E slash, F guard
-  if (!G.langOpen && !G.rulesOpen && !G.dojoOpen) {
+  if (!G.langOpen && !G.rulesOpen && !G.shopOpen) {
     if (inputSystem.isTriggered(InputAction.IA_PRIMARY, PointerEventType.PET_DOWN)) {
       if (G.playing) slash()
       else startGame()
@@ -434,17 +496,22 @@ function step(dt: number) {
       B.spin += dt * 6
       placeBuilding()
     }
+    G.hint = ''
+    Transform.getMutable(markE).position = HIDE
     return
   }
   if (B.alive) {
-    // fast from the sky down to the fight zone, then the stage speed
-    const v = B.bottom > 16 ? Math.max(B.speed * 3, 6) : B.speed
-    B.bottom -= v * dt
+    // fast from the sky down to the fight zone, then the stage speed; guards and hits throw it up smoothly
+    const fall = B.bottom > 16 ? Math.max(B.speed * 3, 10) : B.speed
+    B.vy += (-fall - B.vy) * Math.min(1, dt * (B.vy > 0 ? 1.6 : 4))
+    B.bottom += B.vy * dt
     tryGuard()
-    if (B.bottom <= 0.15) landed()
+    if (B.bottom <= 0.15 && B.vy < 0) landed()
     placeBuilding()
     G.danger = clamp(1 - (B.bottom - 0.15) / 14, 0, 1)
+    marker()
   }
+  hints(p)
   // a guard comes back every 15 s
   regen += dt
   if (regen > 15) {
@@ -465,9 +532,9 @@ async function connect() {
     const r = await api.enter(G.name)
     G.guest = !!r.guest
     G.bank = r.bank
-    G.ups = r.ups ?? { ...ZERO }
+    G.sword = r.sword ?? 0
     G.best = r.best
-    G.kills = r.kills
+    G.floors = r.floors
     G.top = r.top ?? []
     G.online = true
     applyStats()
@@ -482,6 +549,9 @@ export function setupGame() {
   dust = new Pool('models/dust.glb', 30)
   sparks = new Pool('models/spark.glb', 8)
   slashes = new Pool('models/slash.glb', 5)
+  markE = ent(undefined, HIDE, Quaternion.fromEulerDegrees(90, 0, 0))
+  MeshRenderer.setPlane(markE)
+  for (let i = 0; i < 6; i++) floats.push(text(HIDE, '', 3, '#FFD86A', { billboard: true, outline: '#2A1A00' }))
   // the sword in your right hand
   swordE = engine.addEntity()
   Transform.create(swordE)
@@ -513,5 +583,5 @@ export function setupGame() {
     })
   })
 }
-export { upCost }
 void HIDE
+void TextShape

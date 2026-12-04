@@ -1,9 +1,10 @@
-// Picture-first, touch-friendly UI in 5 languages: language → three pictures → the ring (START / DOJO) → the fight HUD.
+// Picture-first, touch-friendly UI in 5 languages: language → three pictures → the ring (START / SWORD SHOP) → the fight HUD.
 import ReactEcs, { ReactEcsRenderer, UiEntity, Label } from '@dcl/sdk/react-ecs'
 import { Color4 } from '@dcl/sdk/math'
-import { G, startGame, buyUp, slash, setGuard } from './game'
-import { STATS, upCost, tierOf, totalLv, TIER_AT, SKY, fmt, statsOf } from './defs'
-import { LANGS, setLang, t, pick, STAT_NAMES, STAT_DESC, SWORD_NAMES, BUILDING_NAMES } from './i18n'
+import { G, startGame, buySword, slash, setGuard } from './game'
+import { swordPrice, swordStats, fmt, BB } from './defs'
+import { LANGS, setLang, t, pick, SWORD_NAMES, BUILDING_NAMES } from './i18n'
+import { LAYOUT } from './layout'
 import { refreshTexts } from './world'
 
 const C = (hex: string, a = 1) => Color4.fromHexString(hex + Math.round(Math.max(0, Math.min(1, a)) * 255).toString(16).padStart(2, '0'))
@@ -17,7 +18,6 @@ const FRAME = nine('images/ui_panel.png')
 const MODAL = nine('images/ui_modal.png')
 const BTN = (c: Color4) => ({ ...nine('images/ui_btn.png', 0.3), color: c })
 const IMG = (src: string) => ({ texture: { src }, textureMode: 'stretch' as const })
-const UP_ICON = ['images/up_jump.png', 'images/up_power.png', 'images/up_speed.png', 'images/up_guard.png', 'images/up_reach.png']
 
 function Icon(props: { key?: string; src: string; s: number; ml?: number; mr?: number }) {
   return <UiEntity uiTransform={{ width: props.s, height: props.s, flexShrink: 0, margin: { left: props.ml ?? 0, right: props.mr ?? 0 } }} uiBackground={IMG(props.src)} />
@@ -54,7 +54,7 @@ function Btn(props: { key?: string; label: string; sub?: string; icon?: string; 
 function Gold() {
   if (G.langOpen) return null
   return (
-    <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 18, right: 14 }, width: 250, flexDirection: 'column' }}>
+    <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 300, right: 14 }, width: 250, flexDirection: 'column' }}>
       <UiEntity uiTransform={{ width: 250, height: 84, flexDirection: 'row', alignItems: 'center', padding: { left: 12, right: 12 } }} uiBackground={nine('images/gold_panel.png', 0.3)}>
         <Icon src="images/coin.png" s={48} />
         <UiEntity uiTransform={{ flexDirection: 'column', margin: { left: 10 }, flexGrow: 1 }}>
@@ -69,7 +69,7 @@ function Gold() {
           {G.top.slice(0, 6).map((x, i) => (
             <UiEntity key={`a${i}`} uiTransform={{ width: '100%', height: 18, flexDirection: 'row', justifyContent: 'space-between' }}>
               <Label value={`${i + 1}. ${x.n.slice(0, 14)}`} fontSize={12} color={i === 0 ? GOLD : WHITE} textAlign="middle-left" uiTransform={{ height: 18 }} />
-              <Label value={t('stageN', { n: x.wave })} fontSize={12} color={DIM} textAlign="middle-right" uiTransform={{ height: 18 }} />
+              <Label value={t('stageN', { n: x.stage })} fontSize={12} color={DIM} textAlign="middle-right" uiTransform={{ height: 18 }} />
             </UiEntity>
           ))}
         </UiEntity>
@@ -80,9 +80,9 @@ function Gold() {
 
 // ───────────────────────── in the ring, between rounds ─────────────────────────
 function Lobby() {
-  if (G.playing || G.langOpen || G.rulesOpen || G.dojoOpen) return null
-  const tr = tierOf(G.ups)
-  const next = TIER_AT[tr + 1]
+  if (G.playing || G.langOpen || G.rulesOpen || G.shopOpen) return null
+  const k = G.sword
+  const next = k + 1 < BB.swords ? k + 1 : -1
   const r = G.results
   return (
     <UiEntity uiTransform={{ positionType: 'absolute', position: { bottom: 70 }, width: '100%', flexDirection: 'column', alignItems: 'center' }}>
@@ -93,14 +93,15 @@ function Lobby() {
           <Label value={`<b>${t('score')} ${r.score.toLocaleString()}   ·   ${t('resGold', { g: fmt(r.gold) })}</b>`} fontSize={20} color={GOLD} uiTransform={{ height: 28 }} />
         </UiEntity>
       ) : null}
-      <UiEntity uiTransform={{ width: 520, flexDirection: 'row', alignItems: 'center', padding: 10 }} uiBackground={FRAME}>
-        <Icon src={`images/icon_sword_${tr}.png`} s={88} mr={12} />
+      <UiEntity uiTransform={{ width: 540, flexDirection: 'row', alignItems: 'center', padding: 10 }} uiBackground={FRAME}>
+        <Icon src={`images/icon_sword_${k}.png`} s={88} mr={12} />
         <UiEntity uiTransform={{ flexDirection: 'column', flexGrow: 1 }}>
-          <Label value={`<b>${pick(SWORD_NAMES[tr])}</b>   Lv ${totalLv(G.ups)}`} fontSize={20} color={WHITE} uiTransform={{ height: 26 }} textAlign="middle-left" />
-          {next !== undefined ? (
+          <Label value={`<b>${SWORD_NAMES[k]}</b>   ${t('dmg')} ${fmt(swordStats(k).power * 10)}`} fontSize={20} color={WHITE} uiTransform={{ height: 26 }} textAlign="middle-left" />
+          {next > 0 ? (
             <UiEntity uiTransform={{ flexDirection: 'row', alignItems: 'center' }}>
-              <Bar frac={(totalLv(G.ups) - TIER_AT[tr]) / (next - TIER_AT[tr])} color={C('#7FD8FF')} h={12} w={160} />
-              <Icon src={`images/icon_sword_${tr + 1}.png`} s={34} ml={6} />
+              <Bar frac={G.bank / swordPrice(next)} color={GOLD} h={12} w={190} />
+              <Icon src={`images/icon_sword_${next}.png`} s={34} ml={6} />
+              <Label value={`${fmt(swordPrice(next))} G`} fontSize={13} color={GOLD} uiTransform={{ height: 18, margin: { left: 4 } }} />
             </UiEntity>
           ) : null}
           <Label value={t('best', { n: G.best })} fontSize={13} color={DIM} uiTransform={{ height: 18 }} textAlign="middle-left" />
@@ -108,43 +109,87 @@ function Lobby() {
       </UiEntity>
       <UiEntity uiTransform={{ flexDirection: 'row', margin: { top: 6 } }}>
         <Btn label={r ? t('again') : t('start')} color="#C8281E" w={260} h={66} fs={26} on={startGame} />
-        <Btn label={t('dojo')} icon="images/up_power.png" color="#B88A20" w={200} h={66} fs={20} on={() => (G.dojoOpen = true)} />
+        <Btn label={t('shop')} icon={`images/icon_sword_${Math.min(BB.swords - 1, k + 1)}.png`} color="#B88A20" w={240} h={66} fs={18} on={() => (G.shopOpen = true)} />
       </UiEntity>
       <Label value={G.inRing ? t('keys') : t('startHint')} fontSize={13} color={G.inRing ? DIM : GOLD} uiTransform={{ height: 18 }} />
     </UiEntity>
   )
 }
 
-function Dojo() {
-  if (!G.dojoOpen || G.playing) return null
-  const s = statsOf(G.ups)
-  const val = [`${s.jump.toFixed(1)} m`, `${s.power.toFixed(1)} dmg`, `${(1 / s.cooldown).toFixed(1)}/s`, `x${s.guards}`, `${s.reach.toFixed(1)} m`]
+function Shop() {
+  if (!G.shopOpen || G.playing) return null
+  const cards: any[] = []
+  for (let k = 1; k < BB.swords; k++) {
+    const owned = k <= G.sword
+    const nextOne = k === G.sword + 1
+    const price = swordPrice(k)
+    const can = nextOne && G.bank >= price && !G.busy
+    cards.push(
+      <UiEntity key={`s${k}`} uiTransform={{ width: 160, height: 150, margin: 4, flexDirection: 'column', alignItems: 'center', padding: 4 }} uiBackground={nine(nextOne ? 'images/gold_panel.png' : 'images/ui_panel.png', 0.3)}>
+        <UiEntity uiTransform={{ width: 64, height: 64 }} uiBackground={{ ...IMG(`images/icon_sword_${k}.png`), color: owned || nextOne ? WHITE : C('#FFFFFF', 0.35) }} />
+        <Label value={`<b>${k}. ${SWORD_NAMES[k]}</b>`} fontSize={12} color={owned ? GREEN : WHITE} uiTransform={{ height: 16 }} />
+        <Label value={`${t('dmg')} ${fmt(swordStats(k).power * 10)}`} fontSize={11} color={DIM} uiTransform={{ height: 14 }} />
+        {owned ? (
+          <Label value={`<b>${k === G.sword ? t('equipped') : t('owned')}</b>`} fontSize={14} color={GREEN} uiTransform={{ height: 30 }} />
+        ) : nextOne ? (
+          <Btn label={t('buy')} sub={`${fmt(price)} G`} color="#C8281E" w={140} h={44} fs={14} off={!can} on={() => buySword(k)} />
+        ) : (
+          <Label value={`${fmt(price)} G`} fontSize={14} color={C('#FFC94A', 0.5)} uiTransform={{ height: 30 }} />
+        )}
+      </UiEntity>
+    )
+  }
   return (
-    <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 0, left: 0 }, width: '100%', height: '100%', justifyContent: 'center', alignItems: 'center' }} uiBackground={{ color: C('#000000', 0.45) }}>
-      <UiEntity uiTransform={{ width: 900, flexDirection: 'column', alignItems: 'center', padding: { left: 20, right: 20, top: 14, bottom: 14 } }} uiBackground={MODAL}>
+    <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 0, left: 0 }, width: '100%', height: '100%', justifyContent: 'center', alignItems: 'center' }} uiBackground={{ color: C('#000000', 0.5) }}>
+      <UiEntity uiTransform={{ width: 900, flexDirection: 'column', alignItems: 'center', padding: { left: 14, right: 14, top: 12, bottom: 12 } }} uiBackground={MODAL}>
         <UiEntity uiTransform={{ flexDirection: 'row', alignItems: 'center' }}>
-          <Icon src={`images/icon_sword_${tierOf(G.ups)}.png`} s={64} mr={10} />
-          <Label value={`<b>${t('dojo')}</b>  ·  ${pick(SWORD_NAMES[tierOf(G.ups)])}`} fontSize={26} color={GOLD} uiTransform={{ height: 34 }} />
+          <Icon src={`images/icon_sword_${G.sword}.png`} s={56} mr={10} />
+          <Label value={`<b>${t('shop')}</b>   ·   ${t('gold')} <b>${Math.floor(G.bank).toLocaleString()}</b>`} fontSize={24} color={GOLD} uiTransform={{ height: 32 }} />
         </UiEntity>
-        <UiEntity uiTransform={{ width: '100%', flexDirection: 'row', justifyContent: 'space-between', margin: { top: 8 } }}>
-          {STATS.map((k, i) => {
-            const lv = G.ups[k]
-            const maxed = lv >= SKY.maxLevel
-            const cost = upCost(lv)
-            return (
-              <UiEntity key={k} uiTransform={{ width: 166, flexDirection: 'column', alignItems: 'center', padding: 8 }} uiBackground={FRAME}>
-                <Icon src={UP_ICON[i]} s={72} />
-                <Label value={`<b>${pick(STAT_NAMES[i])}</b>`} fontSize={16} color={WHITE} uiTransform={{ height: 22 }} />
-                <Label value={pick(STAT_DESC[i])} fontSize={11} color={DIM} uiTransform={{ height: 28 }} />
-                <Bar frac={lv / SKY.maxLevel} color={C('#7FD8FF')} h={12} />
-                <Label value={`Lv ${lv}/${SKY.maxLevel}  ·  ${val[i]}`} fontSize={12} color={C('#7FD8FF')} uiTransform={{ height: 18 }} />
-                <Btn label={maxed ? t('max') : t('upgrade')} sub={maxed ? '' : `${fmt(cost)} G`} color="#B88A20" w={150} h={54} off={maxed || G.bank < cost || G.busy} on={() => buyUp(k)} />
-              </UiEntity>
-            )
-          })}
-        </UiEntity>
+        <Label value={t('shopSub')} fontSize={13} color={DIM} uiTransform={{ height: 18 }} />
+        <UiEntity uiTransform={{ width: '100%', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', margin: { top: 6 } }}>{cards}</UiEntity>
         {G.msg ? <Label value={G.msg} fontSize={13} color={RED} uiTransform={{ height: 18 }} /> : null}
-        <Btn label={t('close')} color="#3A4452" w={200} h={46} on={() => (G.dojoOpen = false)} />
+        <Btn label={t('close')} color="#3A4452" w={200} h={44} on={() => (G.shopOpen = false)} />
+      </UiEntity>
+    </UiEntity>
+  )
+}
+
+/** top right: the estate from above, you (white/red) and everyone else (blue), the arena pulsing when a building falls */
+function MiniMap() {
+  if (G.langOpen) return null
+  const W = 176
+  const H = Math.round((W * 112) / 80)
+  const px = (x: number) => (x / 80) * W
+  const pz = (z: number) => ((80 - z) / 112) * H
+  const dot = (key: string, x: number, z: number, s: number, c: Color4) => (
+    <UiEntity key={key} uiTransform={{ positionType: 'absolute', position: { left: px(x) - s / 2, top: pz(z) - s / 2 }, width: s, height: s }} uiBackground={{ color: c }} />
+  )
+  const blink = Math.floor(Date.now() / 300) % 2 === 0
+  const [ax, az] = LAYOUT.arena
+  return (
+    <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 12, right: 14 }, width: W + 12, height: H + 30, flexDirection: 'column', alignItems: 'center', padding: 6 }} uiBackground={FRAME}>
+      <UiEntity uiTransform={{ width: W, height: H }} uiBackground={IMG('images/minimap.png')}>
+        {G.playing && blink ? dot('arena', ax, az, 26, C('#FF3A2A', 0.55)) : null}
+        {G.others.slice(0, 20).map((o, i) => dot(`o${i}`, o.x, o.z, 8, C('#5AB8FF')))}
+        {dot('me', G.me.x, G.me.z, 12, C('#FFFFFF'))}
+        {dot('me2', G.me.x, G.me.z, 6, C('#FF3A2A'))}
+      </UiEntity>
+      <Label value={`<b>${t('map')}</b>  ·  ${t('you')} ●`} fontSize={11} color={DIM} uiTransform={{ height: 16 }} />
+    </UiEntity>
+  )
+}
+
+/** a big, plain instruction in the middle of the screen */
+function Hint() {
+  if (!G.playing || !G.hint) return null
+  const msg = { goRing: t('hGoRing'), wait: t('hWait'), jump: t('hJump'), slash: t('hSlash'), guard: t('hGuard') }[G.hint]
+  const col = G.hint === 'slash' ? C('#FF5A3A') : G.hint === 'guard' ? C('#5AB8FF') : G.hint === 'jump' ? GOLD : WHITE
+  const pulse = G.hint === 'slash' || G.hint === 'guard' ? (Math.floor(Date.now() / 160) % 2 === 0 ? 1 : 0.75) : 1
+  return (
+    <UiEntity uiTransform={{ positionType: 'absolute', position: { top: '58%' }, width: '100%', justifyContent: 'center' }}>
+      <UiEntity uiTransform={{ padding: { left: 24, right: 24, top: 8, bottom: 8 } }} uiBackground={{ color: C('#000000', 0.45) }}>
+        <Label value={`<b>${msg}</b>`} fontSize={G.hint === 'wait' ? 20 : 30} color={Color4.create(col.r, col.g, col.b, pulse)} uiTransform={{ height: 40 }} />
       </UiEntity>
     </UiEntity>
   )
@@ -184,15 +229,15 @@ function Hud() {
       <UiEntity uiTransform={{ positionType: 'absolute', position: { bottom: 90, right: 22 }, flexDirection: 'column', alignItems: 'center' }}>
         <UiEntity
           uiTransform={{ width: 170, height: 120, margin: 4, flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}
-          uiBackground={BTN(C('#C8281E', 0.9))}
+          uiBackground={BTN(C(G.hint === 'slash' || G.hint === 'jump' ? '#FF5A2A' : '#8A2A22', 0.95))}
           onMouseDown={() => slash()}
         >
-          <Icon src={`images/icon_sword_${tierOf(G.ups)}.png`} s={62} />
+          <Icon src={`images/icon_sword_${G.sword}.png`} s={62} />
           <Label value={`<b>${t('slash')}  (E)</b>`} fontSize={18} color={WHITE} uiTransform={{ height: 24 }} />
         </UiEntity>
         <UiEntity
           uiTransform={{ width: 170, height: 76, margin: 4, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}
-          uiBackground={BTN(C(G.guarding ? '#2E8AE8' : '#1E4A7A', 0.9))}
+          uiBackground={BTN(C(G.guarding ? '#2E8AE8' : G.hint === 'guard' ? '#3A9AFF' : '#1E4A7A', 0.9))}
           onMouseDown={() => setGuard(true)}
           onMouseUp={() => setGuard(false)}
           onMouseLeave={() => setGuard(false)}
@@ -271,10 +316,12 @@ function HowTo() {
 const Ui = () => (
   <UiEntity uiTransform={{ width: '100%', height: '100%', positionType: 'absolute' }}>
     <Hud />
+    <Hint />
+    <MiniMap />
     <Gold />
     <Lobby />
     <Banner />
-    <Dojo />
+    <Shop />
     <HowTo />
     <LangPicker />
   </UiEntity>

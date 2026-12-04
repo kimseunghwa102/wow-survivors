@@ -1,49 +1,35 @@
-// WOW BUILDING BREAKER — shared numbers (the save server's sky module: must match server/src/sky.ts SKY)
+// WOW BUILDING BREAKER — shared numbers (must match server/src/bb.ts)
 export const API_URL = 'https://wow-survivors-api.onrender.com'
 /** the WOW Nightswarm castle (main scene), for the portal home */
 export const CASTLE = { x: -106, y: 76 }
 
-export const STATS = ['engine', 'guns', 'missile', 'armor', 'lock'] as const
-export type Stat = (typeof STATS)[number]
-export type Ups = Record<Stat, number>
-export const SKY = {
-  maxLevel: 20,
-  costBase: 200,
-  costGrowth: 1.45,
-  droneGold: [10, 2] as [number, number],
-  bossGold: [200, 20] as [number, number],
-  waveGold: 15,
-  wingmanMult: 1.25
+export const BB = { swords: 21, minFloorSec: 0.3, minBuildingSec: 5 }
+const sig = (v: number) => {
+  const p = Math.pow(10, Math.max(0, Math.floor(Math.log10(v)) - 2))
+  return Math.round(v / p) * p
 }
-export const upCost = (lv: number) => Math.round(SKY.costBase * Math.pow(SKY.costGrowth, lv))
-export const ZERO: Ups = { engine: 0, guns: 0, missile: 0, armor: 0, lock: 0 }
+/** 100,000 → 100,000,000 gold in 20 steps */
+export const swordPrice = (k: number) => (k <= 0 ? 0 : k >= 20 ? 100_000_000 : sig(100_000 * Math.pow(1000, (k - 1) / 19)))
+export const floorGold = (stage: number) => Math.round(250 * Math.pow(1.17, Math.max(0, stage - 1)))
+export const buildingGold = (stage: number) => floorGold(stage) * 8
+/** floor toughness grows with the stage at the same rate as the gold */
+export const floorHp = (stage: number, type: number) => 2.4 * Math.pow(1.17, Math.max(0, stage - 1)) * [1, 1.1, 1.2, 1.3, 1.4][type % 5]
 
-/** what the upgrades do (the save server keeps the old stat keys: engine=JUMP guns=POWER missile=SPEED armor=GUARD lock=REACH) */
-export function statsOf(u: Ups) {
+/** what a sword does */
+export function swordStats(k: number) {
   return {
-    jump: 4.2 + 0.45 * u.engine,
-    power: 1 + 0.6 * u.guns,
-    cooldown: Math.max(0.12, 0.42 - 0.014 * u.missile),
-    run: 7 + 0.15 * u.missile,
-    guards: 3 + Math.floor(u.armor / 4),
-    push: 7 + 0.5 * u.armor,
-    reach: 1.7 + 0.12 * u.lock
+    power: Math.pow(1.6, k),
+    reach: 1.8 + 0.06 * k,
+    cooldown: Math.max(0.16, 0.38 - 0.008 * k)
   }
 }
-/** the sword evolves with the sum of all upgrade levels */
-export const TIER_AT = [0, 10, 25, 45, 70]
-export const tierOf = (u: Ups) => {
-  const s = STATS.reduce((a, k) => a + u[k], 0)
-  let t = 0
-  for (let i = 0; i < TIER_AT.length; i++) if (s >= TIER_AT[i]) t = i
-  return t
-}
-export const totalLv = (u: Ups) => STATS.reduce((a, k) => a + u[k], 0)
+export const JUMP = 7.5          // metres, for everyone
+export const GUARDS = 3
 
 export const fmt = (n: number) => {
   const v = Math.floor(n)
   if (v >= 1e9) return (v / 1e9).toFixed(1) + 'B'
-  if (v >= 1e6) return (v / 1e6).toFixed(1) + 'M'
-  if (v >= 1e4) return (v / 1e3).toFixed(1) + 'K'
+  if (v >= 1e6) return (v / 1e6).toFixed(v >= 1e7 ? 0 : 1) + 'M'
+  if (v >= 1e4) return (v / 1e3).toFixed(v >= 1e5 ? 0 : 1) + 'K'
   return v.toLocaleString()
 }

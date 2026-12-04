@@ -17,7 +17,7 @@ const sig = (v: number) => {
 }
 /** 100,000 → 100,000,000 in 20 steps (×1.438 each), rounded to 3 significant figures */
 export const swordPrice = (k: number) => (k <= 0 ? 0 : k >= 20 ? 100_000_000 : sig(100_000 * Math.pow(1000, (k - 1) / 19)))
-export const floorGold = (stage: number) => Math.round(100 * Math.pow(1.17, Math.max(0, stage - 1)))
+export const floorGold = (stage: number) => Math.round(250 * Math.pow(1.17, Math.max(0, stage - 1)))
 export const buildingGold = (stage: number) => floorGold(stage) * 8
 
 export const BB_SCHEMA = `

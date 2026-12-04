@@ -573,31 +573,143 @@ def build_debris():
         finish(f'debris_{m}')
 
 
+SWORDS = [  # name, blade colour, glow (None = steel), length, width, curve, guard colour, style
+    ('Bokken', '#B8915A', None, 0.95, 0.05, 0.05, '#3A2418', 'wood'),
+    ('Iron Blade', '#9AA1A8', None, 1.0, 0.055, 0.0, '#4A4E55', 'straight'),
+    ('Steel Katana', '#D8DDE2', None, 1.05, 0.045, 0.08, '#D4A63A', 'katana'),
+    ('Bronze Sabre', '#C88A4A', None, 1.0, 0.06, 0.12, '#7A4A20', 'sabre'),
+    ('Twin Edge', '#C9D2DC', None, 1.1, 0.08, 0.0, '#2E6FD0', 'double'),
+    ('Moon Katana', '#E8F0FF', '#9FC8FF', 1.1, 0.045, 0.1, '#C8D8F0', 'katana'),
+    ('Jade Blade', '#5FD08A', '#2FAA6A', 1.1, 0.07, 0.0, '#D4A63A', 'leaf'),
+    ('Greatsword', '#9AA3AC', None, 1.35, 0.12, 0.0, '#4A4E55', 'great'),
+    ('Storm Edge', '#B8E4FF', '#58C8FF', 1.2, 0.07, 0.04, '#2A3A5A', 'serrated'),
+    ('Crimson Fang', '#E8403A', '#FF3A2A', 1.2, 0.065, 0.1, '#1E1E22', 'sabre'),
+    ('Frost Brand', '#D8F4FF', '#9FE8FF', 1.25, 0.08, 0.0, '#E8F4FF', 'crystal'),
+    ('Flame Blade', '#FF7A2A', '#FF5A10', 1.25, 0.075, 0.03, '#2A1E1E', 'flame'),
+    ('Thunder Cleaver', '#FFE860', '#FFD820', 1.3, 0.13, 0.0, '#3A3A4A', 'great'),
+    ('Shadow Katana', '#3A2A5A', '#8A4AF0', 1.3, 0.05, 0.1, '#1A1A22', 'katana'),
+    ('Dragon Fang', '#E8C060', '#FF9A2A', 1.35, 0.09, 0.12, '#8A2A20', 'serrated'),
+    ('Star Piercer', '#F0F4FF', '#C8D8FF', 1.45, 0.05, 0.0, '#D4A63A', 'rapier'),
+    ('Void Edge', '#1E1030', '#C04AFF', 1.4, 0.09, 0.04, '#5A2A8A', 'crystal'),
+    ('Sun Blade', '#FFE07A', '#FFC040', 1.45, 0.1, 0.0, '#F4EEDC', 'flame'),
+    ('Heaven Splitter', '#E8FFF8', '#7CFFD8', 1.55, 0.14, 0.0, '#D4A63A', 'great'),
+    ('Eternal Katana', '#FFF4D8', '#FFD870', 1.5, 0.06, 0.12, '#F2C14E', 'katana'),
+    ('Legend of WOW', '#FFD84A', '#FFB020', 1.65, 0.12, 0.05, '#FFFFFF', 'legend'),
+]
+
+
+def sword_model(B, k):
+    name, col, glow, ln, wd, curve, guard, style = SWORDS[k]
+    th = 0.014 if style != 'great' else 0.022
+    seg = 10
+    # the blade: a curved, tapered ribbon along +y (curve bends it towards +z), edge profile by style
+    left, right = [], []
+    for i in range(seg + 1):
+        t = i / seg
+        y = 0.15 + ln * t
+        z = curve * ln * (t ** 2)
+        w = wd * (1 - 0.25 * t)
+        if style in ('rapier',):
+            w = wd * (1 - 0.7 * t)
+        if style == 'leaf':
+            w = wd * (0.7 + 0.6 * math.sin(math.pi * min(1, t * 1.1)))
+        if style == 'serrated' and i % 2 == 1 and i < seg:
+            w *= 1.35
+        if style == 'flame':
+            w *= 1 + 0.25 * math.sin(t * math.pi * 6)
+        if style == 'crystal':
+            w *= 0.75 + 0.5 * abs(math.sin(t * math.pi * 3))
+        if style in ('wood', 'katana', 'sabre'):
+            l, r = -w * 0.15, w * 0.85         # single edge
+        else:
+            l, r = -w / 2, w / 2
+        left.append((l, y, z))
+        right.append((r, y, z))
+    tip = (0.0 if style not in ('katana', 'sabre', 'wood') else wd * 0.3, 0.15 + ln * 1.06, curve * ln * 1.12)
+    vs, fs = [], []
+    for i in range(seg + 1):
+        (lx, y, z), (rx, _, _) = left[i], right[i]
+        vs += [(lx, y, z), (rx, y, z - th), (rx, y, z + th), ((lx + rx) / 2, y, z - th * 1.6 if style != 'wood' else z - th), ((lx + rx) / 2, y, z + th * 1.6 if style != 'wood' else z + th)]
+    # faces between consecutive rings: front (+z) and back (-z) halves
+    for i in range(seg):
+        a, b = i * 5, (i + 1) * 5
+        fs += [[a + 0, b + 0, b + 4, a + 4], [a + 4, b + 4, b + 2, a + 2], [a + 2, b + 2, b + 1, a + 1], [a + 1, b + 1, b + 3, a + 3], [a + 3, b + 3, b + 0, a + 0]]
+    ti = len(vs)
+    vs.append(tip)
+    a = seg * 5
+    fs += [[a + 0, ti, a + 4], [a + 4, ti, a + 2], [a + 2, ti, a + 1], [a + 1, ti, a + 3], [a + 3, ti, a + 0]]
+    fs.append([4, 2, 1, 3, 0][::-1])
+    B.faces(B.a('blade'), vs, fs, smooth=style in ('katana', 'sabre', 'rapier'))
+    # the guard, grip, pommel
+    gw = {'great': 0.36, 'legend': 0.42, 'rapier': 0.24, 'katana': 0.11, 'wood': 0.0}.get(style, 0.22)
+    if style in ('katana',):
+        B.cyl(0, 0.12, 0, 0.065, 0.03, 'guard', seg=10)
+    elif gw:
+        B.box(0, 0.13, 0, gw, 0.04, 0.07, 'guard')
+        if style in ('legend', 'great'):
+            for sx in (-1, 1):
+                B.box(sx * gw / 2, 0.16, 0, 0.06, 0.1, 0.06, 'guard')
+    B.cyl(0, -0.16 if ln < 1.3 else -0.22, 0, 0.022, 0.28 if ln < 1.3 else 0.34, 'wrap', seg=8)
+    B.sphere(0, -0.18 if ln < 1.3 else -0.24, 0, 0.035, 'guard', lon=8, lat=5)
+    if style == 'legend':
+        B.sphere(0, 0.18, 0.0, 0.05, 'glowgem', lon=8, lat=6)
+
+
 def build_swords():
     print('swords')
-    specs = [  # blade colour, emit, length, width, guard
-        ('#B8915A', None, 0.95, 0.05, 'darkwood'),
-        ('#D8DDE2', None, 1.05, 0.045, 'gold'),
-        ('#9AA3AC', None, 1.35, 0.11, 'steel'),
-        ('#FF7A2A', '#FF5A10', 1.2, 0.07, 'dark'),
-        ('#FFE07A', '#FFD040', 1.45, 0.09, 'gold'),
-    ]
-    for i, (col, emit, ln, wd, guard) in enumerate(specs):
+    for k in range(len(SWORDS)):
+        name, col, glow, ln, wd, curve, guard, style = SWORDS[k]
         M = scene()
-        common_mats(M)
-        M.add('blade', col, metal=0.9 if emit is None and i else 0.0, rough=0.25 if i else 0.7, emit=emit, strength=4 if emit else 0)
-        M.add('wrap', '#2A1E3A' if i else '#6A4A2A', rough=0.8)
+        metal = style not in ('wood',)
+        M.add('blade', col, metal=0.9 if metal and not glow else 0.3, rough=0.22 if metal else 0.7, emit=glow, strength=3.5 if glow else 0)
+        M.add('guard', guard, metal=0.8, rough=0.35)
+        M.add('wrap', '#2A1E3A' if k else '#6A4A2A', rough=0.85)
+        M.add('glowgem', '#FFF4C0', emit='#FFD040', strength=8)
         B = Builder(M)
-        B.cyl(0, -0.12, 0, 0.022, 0.24, 'wrap', seg=8)
-        B.box(0, 0.13, 0, 0.2 if i != 2 else 0.32, 0.04, 0.06, guard)
-        # blade: tapered, along +y
-        vs = [(-wd / 2, 0.15, -0.012), (wd / 2, 0.15, -0.012), (wd / 2, 0.15, 0.012), (-wd / 2, 0.15, 0.012),
-              (-wd / 2 * 0.8, 0.15 + ln * 0.9, -0.008), (wd / 2 * 0.8, 0.15 + ln * 0.9, -0.008), (wd / 2 * 0.8, 0.15 + ln * 0.9, 0.008), (-wd / 2 * 0.8, 0.15 + ln * 0.9, 0.008),
-              (0, 0.15 + ln, 0)]
-        fs = [[0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7], [4, 5, 8], [5, 6, 8], [6, 7, 8], [7, 4, 8], [0, 3, 2, 1]]
-        B.faces(B.a('blade'), vs, fs)
+        sword_model(B, k)
         B.emit('sword')
-        finish(f'sword_{i}')
+        finish(f'sword_{k}')
+
+
+def render_sword_icons():
+    """256 px icons of every sword, lying diagonally"""
+    from mathutils import Vector
+    for k in range(len(SWORDS)):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        sc = bpy.context.scene
+        bpy.ops.import_scene.gltf(filepath=os.path.join(C.MODELS, f'sword_{k}.glb'))
+        root = bpy.data.objects.new('root', None)
+        sc.collection.objects.link(root)
+        for o in bpy.data.objects:
+            if o is not root and o.parent is None:
+                o.parent = root
+        root.rotation_euler = (0, math.radians(-45), 0)
+        w = bpy.data.worlds.new('w')
+        sc.world = w
+        w.use_nodes = True
+        w.node_tree.nodes['Background'].inputs['Strength'].default_value = 1.4
+        sun = bpy.data.objects.new('sun', bpy.data.lights.new('sun', 'SUN'))
+        sun.data.energy = 4
+        sc.collection.objects.link(sun)
+        sun.rotation_euler = (0.6, -0.4, 0.3)
+        cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam'))
+        cam.data.type = 'ORTHO'
+        sc.collection.objects.link(cam)
+        sc.camera = cam
+        bpy.context.view_layer.update()
+        pts = [o.matrix_world @ v.co for o in bpy.data.objects if o.type == 'MESH' for v in o.data.vertices]
+        lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
+        hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+        ctr = (lo + hi) / 2
+        cam.location = ctr + Vector((0, -10, 0))
+        cam.rotation_euler = (math.radians(90), 0, 0)
+        cam.data.ortho_scale = max(hi.x - lo.x, hi.z - lo.z) * 1.1
+        sc.render.engine = 'CYCLES'
+        sc.cycles.samples = 16
+        sc.render.film_transparent = True
+        sc.render.resolution_x = sc.render.resolution_y = 192
+        sc.render.filepath = os.path.join(IMAGES, f'icon_sword_{k}.png')
+        bpy.ops.render.render(write_still=True)
 
 
 def build_fx():
@@ -893,7 +1005,7 @@ def draw_ui():
             for k in range(6):
                 x = 40 + k * 11
                 d.ellipse([(x - 4) * SS, (96 - k * 11 - 4) * SS, (x + 4) * SS, (96 - k * 11 + 4) * SS], fill=(255, 240, 160, 200))
-        save(im, 128, f'icon_sword_{i}.png')
+        pass  # sword icons are rendered from the models (swordicons)
     # upgrade icons
     def arrow_up(d, col):
         d.polygon([(128 * SS, 30 * SS), (200 * SS, 110 * SS), (160 * SS, 110 * SS), (160 * SS, 210 * SS), (96 * SS, 210 * SS), (96 * SS, 110 * SS), (56 * SS, 110 * SS)], fill=col)
@@ -957,7 +1069,7 @@ def draw_ui():
         save(im, 256, name + '.png')
 
 
-PARTS = {'ui': draw_ui, 'plaza': build_plaza, 'walls': build_walls, 'buildings': build_buildings, 'debris': build_debris, 'swords': build_swords, 'fx': build_fx}
+PARTS = {'swordicons': render_sword_icons, 'ui': draw_ui, 'plaza': build_plaza, 'walls': build_walls, 'buildings': build_buildings, 'debris': build_debris, 'swords': build_swords, 'fx': build_fx}
 
 if __name__ == '__main__':
     L.write_ts()

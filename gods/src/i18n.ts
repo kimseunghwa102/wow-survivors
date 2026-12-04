@@ -56,29 +56,26 @@ const D: Record<string, Row> = {
   keys: ['SPACE jump · E slash · F guard', 'ESPACIO saltar · E cortar · F bloquear', 'SPACE ジャンプ・E 斬る・F 防御', '스페이스 점프 · E 베기 · F 막기', '空格 跳 · E 斩 · F 挡'],
   startHint: ['stand in the ring, then START', 'ponte en el círculo y EMPEZAR', '円の中でスタート', '원 안에 서서 시작', '站进圆圈再开始'],
   close: ['CLOSE', 'CERRAR', '閉じる', '닫기', '关闭'],
+  shop: ['SWORD SHOP', 'TIENDA DE ESPADAS', '刀剣屋', '칼 상점', '刀剑商店'],
+  buy: ['BUY', 'COMPRAR', '購入', '구매', '购买'],
+  owned: ['OWNED', 'TUYA', '所持', '보유', '已拥有'],
+  equipped: ['IN HAND', 'EN MANO', '装備中', '장착 중', '装备中'],
+  locked: ['buy the one before first', 'compra la anterior primero', '前の刀を先に', '앞의 칼부터 사세요', '先买前一把'],
+  newSword: ['NEW SWORD!', '¡NUEVA ESPADA!', '新しい刀！', '새 칼 획득!', '新剑到手！'],
+  dmg: ['power', 'poder', '威力', '파워', '威力'],
+  shopSub: ['better swords break tougher buildings · gold grows with the stage', 'mejores espadas rompen edificios más duros · el oro crece con la fase', '強い刀ほど硬いビルを壊せる・ステージが上がるほど金も増える', '좋은 칼일수록 단단한 건물을 부숴요 · 스테이지가 오를수록 골드도 늘어요', '剑越好越能拆硬楼 · 关卡越高金币越多'],
+  hGoRing: ['GO UNDER THE BUILDING ↓  (into the red ring)', 'PONTE DEBAJO DEL EDIFICIO ↓  (círculo rojo)', 'ビルの下へ ↓  (赤い円の中)', '건물 밑으로 가요 ↓  (빨간 원 안)', '到楼下去 ↓（红圈里）'],
+  hWait: ['GET READY…  it is coming down', 'PREPÁRATE…  ya baja', '構えて… 落ちてくる', '준비…  내려오고 있어요', '准备… 楼在下降'],
+  hJump: ['JUMP (SPACE) + SLASH (E)!', '¡SALTA (ESPACIO) + CORTA (E)!', 'ジャンプ(SPACE)＋斬る(E)！', '점프(스페이스) + 베기(E)!', '跳(空格)+斩(E)！'],
+  hSlash: ['SLASH NOW! (E)', '¡CORTA YA! (E)', '今だ、斬れ！(E)', '지금 베요! (E)', '快斩！(E)'],
+  hGuard: ['GUARD NOW! (F)', '¡BLOQUEA YA! (F)', 'ガード！(F)', '지금 막아요! (F)', '快挡！(F)'],
+  map: ['MAP', 'MAPA', 'マップ', '지도', '地图'],
+  you: ['YOU', 'TÚ', 'あなた', '나', '你'],
   score: ['SCORE', 'PUNTOS', 'スコア', '점수', '分数']
 }
-export const STAT_NAMES: Row[] = [
-  ['JUMP', 'SALTO', 'ジャンプ', '점프', '跳跃'],
-  ['POWER', 'FUERZA', 'パワー', '파워', '力量'],
-  ['SPEED', 'VELOCIDAD', 'スピード', '스피드', '速度'],
-  ['GUARD', 'BLOQUEO', '防御', '막기', '格挡'],
-  ['REACH', 'ALCANCE', 'リーチ', '리치', '攻击距离']
-]
-export const STAT_DESC: Row[] = [
-  ['jump higher', 'salta más alto', 'もっと高く', '더 높이 점프', '跳得更高'],
-  ['break floors faster', 'rompe pisos más rápido', '階をもっと速く壊す', '층을 더 빨리 부숴요', '更快拆楼'],
-  ['slash + run faster', 'corta y corre más rápido', '斬る・走るが速く', '베기·달리기 더 빠르게', '斩击和奔跑更快'],
-  ['more guards, harder push', 'más bloqueos, empuje fuerte', 'ガード回数・押し返しUP', '막기 횟수·튕기는 힘 증가', '更多格挡 · 推得更高'],
-  ['hit from further', 'golpea más lejos', 'もっと遠くから当たる', '더 멀리서도 맞아요', '更远也能打到']
-]
-export const SWORD_NAMES: Row[] = [
-  ['Bokken', 'Bokken', '木刀', '목검', '木刀'],
-  ['Katana', 'Katana', '刀', '카타나', '武士刀'],
-  ['Greatsword', 'Mandoble', '大剣', '대검', '大剑'],
-  ['Flame Blade', 'Hoja de Fuego', '炎の刃', '화염검', '烈焰之刃'],
-  ['God Blade', 'Hoja Divina', '神剣', '신검', '神剑']
-]
+export const SWORD_NAMES = ['Bokken', 'Iron Blade', 'Steel Katana', 'Bronze Sabre', 'Twin Edge', 'Moon Katana', 'Jade Blade', 'Greatsword',
+  'Storm Edge', 'Crimson Fang', 'Frost Brand', 'Flame Blade', 'Thunder Cleaver', 'Shadow Katana', 'Dragon Fang', 'Star Piercer', 'Void Edge',
+  'Sun Blade', 'Heaven Splitter', 'Eternal Katana', 'Legend of WOW']
 export const BUILDING_NAMES: Row[] = [
   ['Pagoda', 'Pagoda', '五重塔', '오층탑', '五重塔'],
   ['Apartment', 'Apartamentos', 'マンション', '아파트', '公寓'],
