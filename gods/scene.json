@@ -3,7 +3,7 @@
   "runtimeVersion": "7",
   "display": {
     "title": "WOW Sky Aces",
-    "description": "Take off from the island runway and dogfight AI fighters over a pixel-art archipelago. Guns fire on their own — hold an enemy in the sight to LOCK and fire homing missiles. Clear waves (a bomber every 5th), earn gold and upgrade engine, guns, missiles, armor and lock-on until your plane evolves into the Sky God. English · Español · 日本語 · 한국어 · 中文. Gold is shared with WOW Nightswarm. Created by @bitcoinisnotall on X.",
+    "description": "WOW SKY ACES \u2014 fly a fighter jet over an alpine lake, lock on and shoot down AI fighters, upgrade your jet. Gold shared with WOW Nightswarm.",
     "navmapThumbnail": "images/thumbnail.jpg"
   },
   "owner": "",
@@ -57,8 +57,8 @@
           11.5
         ],
         "y": [
-          1.2,
-          1.2
+          3.0,
+          3.0
         ],
         "z": [
           15.5,
@@ -67,7 +67,7 @@
       },
       "cameraTarget": {
         "x": 8,
-        "y": 2,
+        "y": 3.5,
         "z": 12.5
       }
     }

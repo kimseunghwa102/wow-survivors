@@ -53,7 +53,14 @@ export const G = {
   msg: '',
   busy: false,
   dead: false,
-  results: null as null | { wave: number; kills: number; gold: number }
+  results: null as null | { wave: number; kills: number; gold: number },
+  spd: 0,
+  alt: 0,
+  hdg: 0,
+  pitch: 0,
+  roll: 0,
+  vs: 0,
+  g: 1
 }
 export function banner(s: string, sec = 2.5) {
   G.banner = s
@@ -410,10 +417,10 @@ function flyStep(dt: number) {
 
   // ── the estate edge / ceiling / ground take over the stick ──
   G.warn = ''
-  let wantYaw: number | null = edgeYaw(P.pos, P.yaw, 3 + P.speed * 0.55)
+  const wantYaw: number | null = edgeYaw(P.pos, P.yaw, 3 + P.speed * 0.6)
   if (wantYaw !== null) {
     G.warn = 'edge'
-    turn = clamp(wrap(wantYaw - P.yaw) / 25, -1, 1)
+    turn = clamp(wrap(wantYaw - P.yaw) / 30, -1, 1)
   }
   const gy = groundY(P.pos.x, P.pos.z)
   if (P.pos.y > CEIL - 6) {
@@ -426,13 +433,26 @@ function flyStep(dt: number) {
     climb = Math.max(climb, 0.8)
     G.warn = 'low'
   }
-  // ── flight model ──
-  P.yaw += turn * S.turn * dt
-  const tp = climb * 38
-  P.pitch += clamp(tp - P.pitch, -90 * dt, 90 * dt)
-  P.roll += clamp(-turn * 50 - P.roll, -160 * dt, 160 * dt)
+  // ── flight model: bank to turn, pull to tighten, energy (climbing bleeds speed, diving builds it) ──
+  const MAXBANK = 72
+  const bankTarget = -turn * MAXBANK
+  const rollRate = turn !== 0 ? 170 : 95
+  P.roll += clamp(bankTarget - P.roll, -rollRate * dt, rollRate * dt)
+  const bank = (P.roll * Math.PI) / 180
+  const sb = Math.sin(-bank)
+  const cbank = Math.cos(bank)
+  // the lift vector turns the plane; pulling back while banked tightens the turn
+  P.yaw += (S.turn * (sb / Math.sin((MAXBANK * Math.PI) / 180)) + climb * sb * 30) * dt
+  const pitchRate = 60 * cbank
+  const pitchTarget = clamp(P.pitch + climb * pitchRate * 0.6, -70, 70)
+  P.pitch += clamp(pitchTarget - P.pitch, -pitchRate * dt, pitchRate * dt)
+  if (climb === 0) P.pitch -= P.pitch * Math.min(1, dt * 0.35)             // trimmed: drifts back to level
+  P.pitch -= Math.abs(sb) * 6 * dt * (climb > 0 ? 0 : 1)                    // a banked plane sinks unless you pull
   const target = S.speed * (G.boosting ? S.boost : 1)
-  P.speed += clamp(target - P.speed, -14 * dt, 14 * dt)
+  const grav = -Math.sin((P.pitch * Math.PI) / 180) * 3.2
+  P.speed += (clamp(target - P.speed, -2.5, 2.5) * 1.2 + grav) * dt
+  P.speed = clamp(P.speed, S.speed * 0.55, S.speed * S.boost * 1.25)
+  G.g = 1 / Math.max(0.3, cbank) + Math.max(0, climb) * 1.5
   const f = fwdOf(P.yaw, P.pitch)
   const prev = P.pos
   P.pos = Vector3.add(P.pos, Vector3.scale(f, P.speed * dt))
@@ -474,10 +494,12 @@ function flyStep(dt: number) {
     if (G.hp < G.maxHp * 0.35) puff(Vector3.subtract(P.pos, Vector3.scale(f, 0.6)), 0.28, 1.2, true)
   }
   // ── the chase camera ──
-  const flat = fwdOf(P.yaw, P.pitch * 0.4)
-  let want = V(P.pos.x - flat.x * 3.4, P.pos.y + 1.1 - flat.y * 3.4, P.pos.z - flat.z * 3.4)
+  const flat = fwdOf(P.yaw, P.pitch * 0.5)
+  const side = V(Math.cos((P.yaw * Math.PI) / 180), 0, -Math.sin((P.yaw * Math.PI) / 180))
+  const sway = (P.roll / MAXBANK) * 0.55
+  const want = V(P.pos.x - flat.x * 3.3 + side.x * sway, P.pos.y + 0.95 - flat.y * 3.3, P.pos.z - flat.z * 3.3 + side.z * sway)
   const ct = Transform.getMutable(camE)
-  const k = Math.min(1, dt * 6)
+  const k = Math.min(1, dt * 4.5)
   let cp = V(ct.position.x + (want.x - ct.position.x) * k, ct.position.y + (want.y - ct.position.y) * k, ct.position.z + (want.z - ct.position.z) * k)
   // the camera never pokes through a wall (nothing outside may show): pull it in towards the plane
   for (const q of [1, 0.75, 0.5, 0.25, 0]) {
@@ -490,7 +512,14 @@ function flyStep(dt: number) {
   const cg = groundY(cp.x, cp.z)
   if (cg < LAYOUT.block && cp.y < cg + 0.5) cp = V(cp.x, cg + 0.5, cp.z)
   ct.position = V(cp.x, Math.min(cp.y, CEIL + 1.5), cp.z)
-  Transform.getMutable(lookE).position = Vector3.add(P.pos, Vector3.scale(f, 5))
+  Transform.getMutable(lookE).position = Vector3.add(Vector3.add(P.pos, Vector3.scale(f, 6)), V(0, 0.25, 0))
+  // instruments
+  G.spd = P.speed
+  G.alt = P.pos.y - LAYOUT.water
+  G.hdg = ((P.yaw % 360) + 360) % 360
+  G.pitch = P.pitch
+  G.roll = P.roll
+  G.vs = (P.pos.y - prev.y) / Math.max(dt, 0.001)
 
   // ── guns: fire by themselves at anything in the gunsight ──
   P.gunT -= dt
@@ -839,6 +868,23 @@ export function setupGame() {
       busy = false
     })
   })
+}
+/** what the radar sees: positions relative to the plane, rotated so the nose points up (x right, y ahead), metres */
+export function radarContacts() {
+  const out: { x: number; y: number; kind: 'foe' | 'boss' | 'pal' | 'lock'; dy: number }[] = []
+  if (!G.flying) return out
+  const a = (P.yaw * Math.PI) / 180
+  const ca = Math.cos(a)
+  const sa = Math.sin(a)
+  const put = (p: Vector3, kind: 'foe' | 'boss' | 'pal' | 'lock') => {
+    const dx = p.x - P.pos.x
+    const dz = p.z - P.pos.z
+    out.push({ x: dx * ca - dz * sa, y: dx * sa + dz * ca, kind, dy: p.y - P.pos.y })
+  }
+  for (const f of foes) if (f.alive) put(f.pos, lockTarget === f && G.locked ? 'lock' : f.boss ? 'boss' : 'foe')
+  const now = Date.now()
+  for (const [, o] of others) if (now - o.last < 1500) put(o.pos, 'pal')
+  return out
 }
 export function bindPadJet(e: Entity) {
   padJetRef = e

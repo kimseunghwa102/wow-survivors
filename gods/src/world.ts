@@ -2,7 +2,7 @@
 import {
   engine, Entity, Transform, GltfContainer, TextShape, Billboard, BillboardMode, Font, TextAlignMode, MeshCollider, InputAction,
   pointerEventsSystem, ColliderLayer, SkyboxTime, Tween, AvatarModifierArea, AvatarModifierType, MeshRenderer, Material,
-  TextureWrapMode, TextureFilterMode, EasingFunction
+  TextureWrapMode, TextureFilterMode, MaterialTransparencyMode
 } from '@dcl/sdk/ecs'
 import { Vector3, Quaternion, Color3, Color4, Vector2 } from '@dcl/sdk/math'
 import { teleportTo } from '~system/RestrictedActions'
@@ -80,13 +80,12 @@ export function refreshTexts() {
 
 export function buildWorld() {
   SkyboxTime.createOrReplace(engine.RootEntity, { fixedTime: 43200 })
-  ent('models/sea.glb', V(0, 0, 0))
-  const isl = ent(undefined, V(0, 0, 0))
-  GltfContainer.create(isl, { src: 'models/islands.glb', visibleMeshesCollisionMask: PHYS, invisibleMeshesCollisionMask: PHYS })
-  const cl = ent(undefined, V(0, 0, 0))
-  GltfContainer.create(cl, { src: 'models/cliffs.glb', visibleMeshesCollisionMask: PHYS, invisibleMeshesCollisionMask: 0 })
-  ent('models/clouds.glb', V(0, 0, 0))
-  buildLife()
+  const ter = ent(undefined, V(0, 0, 0))
+  GltfContainer.create(ter, { src: 'models/terrain.glb', visibleMeshesCollisionMask: PHYS, invisibleMeshesCollisionMask: 0 })
+  const nat = ent(undefined, V(0, 0, 0))
+  GltfContainer.create(nat, { src: 'models/nature.glb', visibleMeshesCollisionMask: 0, invisibleMeshesCollisionMask: PHYS })
+  ent('models/walls.glb', V(0, 0, 0))
+  buildLake()
 
   // the jet on the pad: click it (or the FLY button) to take off
   padJet = ent(undefined, PAD, yawQ(0), V(PAD_SCALE, PAD_SCALE, PAD_SCALE))
@@ -121,90 +120,26 @@ export function buildWorld() {
   refreshTexts()
 }
 
-// ───────────────────────── the living world ─────────────────────────
+// ───────────────────────── the lake ─────────────────────────
 const tex = (src: string) =>
-  Material.Texture.Common({ src, wrapMode: TextureWrapMode.TWM_REPEAT, filterMode: TextureFilterMode.TFM_POINT })
+  Material.Texture.Common({ src, wrapMode: TextureWrapMode.TWM_REPEAT, filterMode: TextureFilterMode.TFM_TRILINEAR })
 const planeUv = (u: number, v: number) => [0, 0, 0, v, u, v, u, 0, 0, 0, 0, v, u, v, u, 0]
-type Mover = { e: Entity; a: Vector3; b: Vector3; t: number; T: number; bob: number; yaw: number; balloon: boolean }
-const movers: Mover[] = []
-let smoke: Entity[] = []
-let smokeI = 0
-let smokeT = 0
 
-function buildLife() {
-  // the sea: one animated sheet per parcel
+function buildLake() {
+  // one clear, slowly rippling sheet per parcel (the lake bed shows through near the shores)
   for (const [cx, cz] of LAYOUT.cells) {
     const e = ent(undefined, V(cx * 16 + 8, LAYOUT.water, cz * 16 + 8), Quaternion.fromEulerDegrees(90, 0, 0), V(16, 16, 1))
-    MeshRenderer.setPlane(e, planeUv(5, 5))
-    Material.setPbrMaterial(e, { texture: tex('images/water.png'), roughness: 0.25, metallic: 0.05, specularIntensity: 0.6 })
-    Tween.setTextureMoveContinuous(e, Vector2.create(0.012, 0.02), 1)
-  }
-  // waterfalls pouring down the canyon walls
-  for (const w of LAYOUT.waterfalls) {
-    const h = w.top - LAYOUT.water
-    const yaw = (Math.atan2(w.nx, w.nz) * 180) / Math.PI
-    const e = ent(undefined, V(w.x + w.nx * 0.12, LAYOUT.water + h / 2, w.z + w.nz * 0.12), Quaternion.fromEulerDegrees(0, yaw, 0), V(w.w, h, 1))
-    MeshRenderer.setPlane(e, planeUv(1, h / 4))
+    MeshRenderer.setPlane(e, planeUv(2, 2))
     Material.setPbrMaterial(e, {
-      texture: tex('images/waterfall.png'), emissiveTexture: tex('images/waterfall.png'), emissiveColor: Color3.create(0.55, 0.7, 0.8), emissiveIntensity: 0.7,
-      roughness: 0.3
+      texture: tex('images/water.png'),
+      albedoColor: Color4.create(1, 1, 1, 0.82),
+      transparencyMode: MaterialTransparencyMode.MTM_ALPHA_BLEND,
+      roughness: 0.06,
+      metallic: 0.2,
+      specularIntensity: 1.2,
+      reflectivityColor: Color3.create(0.8, 0.9, 1)
     })
-    Tween.setTextureMoveContinuous(e, Vector2.create(0, 0.35), 1)
-  }
-  // windmills
-  for (const m of LAYOUT.windmills) {
-    const e = ent('models/mill_blades.glb', V(m.x, m.y + 1.95, m.z - 0.42))
-    Tween.setRotateContinuous(e, Quaternion.fromEulerDegrees(0, 0, 1), 40 + Math.random() * 30)
-  }
-  // sailboats + hot-air balloons drift back and forth
-  for (const b of LAYOUT.boats)
-    movers.push({ e: ent('models/boat.glb'), a: V(b.a[0], LAYOUT.water, b.a[1]), b: V(b.b[0], LAYOUT.water, b.b[1]), t: Math.random() * 30, T: 22 + Math.random() * 14, bob: Math.random() * 6, yaw: 0, balloon: false })
-  LAYOUT.balloons.forEach((b, i) =>
-    movers.push({ e: ent(`models/balloon_${i % 3}.glb`), a: V(b.a[0], b.y, b.a[1]), b: V(b.b[0], b.y, b.b[1]), t: Math.random() * 40, T: 34 + Math.random() * 20, bob: Math.random() * 6, yaw: 0, balloon: true })
-  )
-  // the volcano smokes
-  for (let k = 0; k < 10; k++) smoke.push(ent('models/smoke.glb'))
-  engine.addSystem(lifeStep)
-}
-
-function lifeStep(dt: number) {
-  for (const m of movers) {
-    m.t += dt
-    const ph = (m.t % (2 * m.T)) / m.T            // 0..2: there and back
-    const u = ph < 1 ? ph : 2 - ph
-    const k = (1 - Math.cos(Math.PI * u)) / 2
-    const pos = Vector3.lerp(m.a, m.b, k)
-    const dir = ph < 1 ? Vector3.subtract(m.b, m.a) : Vector3.subtract(m.a, m.b)
-    const want = (Math.atan2(dir.x, dir.z) * 180) / Math.PI
-    const d = ((((want - m.yaw + 180) % 360) + 360) % 360) - 180
-    if (!m.balloon) m.yaw += Math.max(-40 * dt, Math.min(40 * dt, d))
-    const tr = Transform.getMutable(m.e)
-    if (m.balloon) {
-      tr.position = V(pos.x, pos.y + Math.sin((m.t + m.bob) * 0.5) * 1.2, pos.z)
-      tr.rotation = Quaternion.fromEulerDegrees(0, m.t * 4, 0)
-    } else {
-      tr.position = V(pos.x, pos.y + Math.sin((m.t + m.bob) * 2) * 0.03, pos.z)
-      tr.rotation = Quaternion.fromEulerDegrees(Math.sin(m.t * 1.7 + m.bob) * 3, m.yaw, Math.sin(m.t * 1.3 + m.bob) * 4)
-    }
-  }
-  smokeT -= dt
-  if (smokeT <= 0) {
-    smokeT = 0.45
-    const e = smoke[smokeI]
-    smokeI = (smokeI + 1) % smoke.length
-    const [cx, cz] = LAYOUT.crater
-    const y = LAYOUT.craterY + 1
-    const s = 0.8 + Math.random() * 1.0
-    const tr = Transform.getMutable(e)
-    tr.scale = V(s, s, s)
-    tr.rotation = Quaternion.fromEulerDegrees(Math.random() * 90, Math.random() * 90, 0)
-    const x0 = cx + (Math.random() - 0.5) * 2
-    const z0 = cz + (Math.random() - 0.5) * 2
-    Tween.createOrReplace(e, {
-      mode: Tween.Mode.Move({ start: V(x0, y, z0), end: V(x0 + 2 + Math.random() * 2, y + 9 + Math.random() * 4, z0 + 1) }),
-      duration: 4200,
-      easingFunction: EasingFunction.EF_EASEOUTQUAD
-    })
+    Tween.setTextureMoveContinuous(e, Vector2.create(0.006, 0.01), 1)
   }
 }
 

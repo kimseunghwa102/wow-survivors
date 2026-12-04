@@ -1,10 +1,8 @@
 """
 WOW SKY ACES — every model for the estate (-29,130). Run: python3 gods/blender/build_sky.py [part ...]
-  sea.glb            shallows + foam around the land (the water is an animated plane in the scene)
-  islands.glb        1 m voxel islands, towns, trees, lighthouse, piers, bridges, the pilot HQ
-  cliffs.glb         the canyon walls + the painted horizon walls (nothing outside the estate shows)
-  clouds.glb         little voxel clouds + the low fog bank along the horizon walls
-  mill_blades / boat / balloon_0..2   things the scene animates
+  terrain.glb        the smooth mountain/lake terrain, one baked photo-style texture (snow, rock, forest, meadow, lake bed)
+  nature.glb         pines, wildflowers, the airstrip, the pilot HQ, a lodge and a dock
+  walls.glb          painted far peaks + sky on every edge up to the height limit (nothing outside shows)
   jet_0..4.glb       the player's plane, five evolutions (nose +z, ~2.2 m)
   drone.glb          enemy fighter · bomber.glb boss
   missile.glb · bullet.glb · puff.glb · boom.glb · flare.glb
@@ -109,134 +107,8 @@ def mats_plane(M, body, trim, dark='#2A2E36', glow='#FF8A2A'):
     M.add('flame', '#FFB347', emit=glow, strength=6)
 
 
-# ───────────────────────── textures ─────────────────────────
-def _save_px(arr, name, scale=8, alpha=None):
-    a = np.clip(arr * 255, 0, 255).astype(np.uint8)
-    if alpha is not None:
-        a = np.dstack([a, np.clip(alpha * 255, 0, 255).astype(np.uint8)])
-        im = Image.fromarray(a, 'RGBA')
-    else:
-        im = Image.fromarray(a, 'RGB')
-    im = im.resize((im.width * scale, im.height * scale), Image.NEAREST)
-    return im
-
-
-def tex_water(out):
-    n = 32
-    rng = np.random.default_rng(3)
-    base = np.zeros((n, n, 3))
-    base[:] = (0.20, 0.47, 0.80)
-    yy, xx = np.mgrid[0:n, 0:n]
-    wave = (np.sin((xx + yy * 0.5) * 2 * np.pi / 16) + np.sin((xx * 0.5 - yy) * 2 * np.pi / 32)) * 0.5
-    base *= (0.92 + 0.08 * wave)[..., None]
-    shade = np.kron(rng.random((n // 4, n // 4)), np.ones((4, 4)))
-    base *= (0.95 + 0.07 * shade)[..., None]
-    crest = (wave > 0.82) & (rng.random((n, n)) > 0.35)
-    base[crest] = (0.62, 0.82, 0.98)
-    spark = rng.random((n, n)) > 0.985
-    base[spark] = (0.92, 0.97, 1.0)
-    _save_px(base, out, 8).save(out)
-    return out
-
-
-def tex_waterfall(out):
-    w, h = 16, 32
-    rng = np.random.default_rng(9)
-    a = np.zeros((h, w, 3))
-    a[:] = (0.55, 0.78, 0.95)
-    for x in range(w):
-        streak = rng.random() * 0.25
-        a[:, x] *= 0.9 + streak
-        for y in range(h):
-            if rng.random() > 0.86:
-                a[y, x] = (0.95, 0.98, 1.0)
-    _save_px(np.clip(a, 0, 1), out, 8).save(out)
-    return out
-
-
-def tex_cliff():
-    """pixel rock strata (tiles every 16 m)"""
-    n = 64
-    rng = np.random.default_rng(21)
-    pal = [(0.74, 0.58, 0.42), (0.66, 0.50, 0.37), (0.80, 0.66, 0.50), (0.60, 0.46, 0.36), (0.71, 0.60, 0.48)]
-    a = np.zeros((n, n, 3))
-    y = 0
-    bands = []
-    while y < n:
-        hgt = int(3 + rng.random() * 7)
-        bands.append((y, min(n, y + hgt), pal[len(bands) % len(pal)]))
-        y += hgt
-    for (y0, y1, c) in bands:
-        a[y0:y1] = c
-        a[y0] = np.array(c) * 0.72                      # dark seam on top of each band
-        for x in range(n):                              # mossy tufts hanging from the seams
-            if rng.random() > 0.8:
-                a[y0 + 1:min(y1, y0 + 1 + int(rng.random() * 3)), x] = (0.36, 0.55, 0.28)
-    noise = np.kron(rng.random((n // 2, n // 2)), np.ones((2, 2)))
-    a *= (0.88 + 0.2 * noise)[..., None]
-    for k in range(26):                                 # vertical cracks
-        x = int(rng.random() * n)
-        y0 = int(rng.random() * n)
-        ln = int(4 + rng.random() * 14)
-        for yy in range(y0, min(n, y0 + ln)):
-            a[yy, x] *= 0.55
-            if rng.random() > 0.7:
-                x = (x + (1 if rng.random() > 0.5 else -1)) % n
-    out = tpath('cliff.png')
-    _save_px(np.clip(a, 0, 1), out, 8).save(out)
-    return out
-
-
-HOR_Y = 11.0     # where the painted horizon sits on the walls (m)
-
-
-def tex_horizon():
-    """the painted far world on the outer walls: sea → haze + distant islands → sky, fading out on top. v = y / WALL_TOP"""
-    W, H = 192, 256
-    rng = np.random.default_rng(13)
-    a = np.zeros((H, W, 3))
-    al = np.ones((H, W))
-    hv = HOR_Y / L.WALL_TOP
-    sea_lo, sea_hi = np.array((0.22, 0.48, 0.80)), np.array((0.62, 0.78, 0.90))
-    haze, sky_lo, sky_hi = np.array((0.86, 0.92, 0.96)), np.array((0.70, 0.84, 0.95)), np.array((0.42, 0.66, 0.92))
-    for r in range(H):
-        v = 1 - (r + 0.5) / H                           # image row 0 = top
-        if v < hv:
-            t = (v / hv) ** 1.6
-            c = sea_lo * (1 - t) + sea_hi * t
-        else:
-            t = min(1.0, (v - hv) / 0.55)
-            c = haze * (1 - min(1, t * 3)) + sky_lo * min(1, t * 3) if t < 0.33 else sky_lo * (1 - (t - 0.33) / 0.67) + sky_hi * ((t - 0.33) / 0.67)
-        a[r] = c
-        if v > 0.72:
-            al[r] = max(0.0, 1 - (v - 0.72) / 0.26)
-    # distant islands: periodic silhouettes sitting on the horizon
-    hr = int((1 - hv) * H)
-    prof = np.zeros(W)
-    for k in range(7):
-        cx, wd, ht = rng.random() * W, 6 + rng.random() * 22, 2 + rng.random() * 9
-        for x in range(W):
-            d = min(abs(x - cx), W - abs(x - cx)) / wd
-            if d < 1:
-                prof[x] = max(prof[x], ht * (1 - d ** 2) * (0.8 + 0.2 * rng.random()))
-    for x in range(W):
-        top = int(round(prof[x]))
-        for k in range(top):
-            r = hr - 1 - k
-            a[r, x] = np.array((0.60, 0.72, 0.82)) * (0.94 + 0.06 * (k / max(1, top))) if k < top - 1 else (0.68, 0.78, 0.86)
-    # a soft band of pixel clouds
-    for k in range(14):
-        cx, cy = rng.random() * W, (1 - (hv + 0.10 + rng.random() * 0.35)) * H
-        w, h = 8 + rng.random() * 18, 2 + rng.random() * 3
-        for x in range(int(cx - w), int(cx + w)):
-            for y in range(int(cy - h), int(cy + h)):
-                if 0 <= y < H and ((x - cx) / w) ** 2 + ((y - cy) / h) ** 2 < 1:
-                    a[y, x % W] = a[y, x % W] * 0.35 + np.array((0.98, 0.99, 1.0)) * 0.65
-    # a thin bright line on the horizon
-    a[hr] = a[hr] * 0.6 + np.array((0.95, 0.97, 1.0)) * 0.4
-    out = tpath('horizon.png')
-    _save_px(np.clip(a, 0, 1), out, 4, al).save(out)
-    return out
+# ───────────────────────── helpers ─────────────────────────
+from scipy.ndimage import zoom as nd_zoom, gaussian_filter
 
 
 def unlit(M, name, tex, strength=1.0):
@@ -254,7 +126,6 @@ def unlit(M, name, tex, strength=1.0):
     return name
 
 
-# ───────────────────────── the miniature world ─────────────────────────
 def parcel_of(x, z):
     return (math.floor(x / 16), math.floor(z / 16))
 
@@ -277,706 +148,628 @@ class PB:
 
 
 def fits(x0, z0, x1, z1):
-    """a footprint fully inside one owned parcel and not in the cliffs"""
+    """a footprint fully inside one owned parcel"""
     k = parcel_of(x0 + 0.001, z0 + 0.001)
-    if k != parcel_of(x1 - 0.001, z1 - 0.001) or k not in L.CSET:
-        return False
-    return all(L.gh(x, z) < L.BLOCK for x in (x0, x1 - 0.01) for z in (z0, z1 - 0.01))
+    return k == parcel_of(x1 - 0.001, z1 - 0.001) and k in L.CSET
 
 
-def build_sea():
-    """shallows + foam rings around the land (the water itself is an animated plane in the scene)"""
-    print('sea')
+def smoothstep(a, b, x):
+    t = np.clip((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def noise2(h, w, cell, seed):
+    """smooth value noise (0..1) at h x w pixels with features ~cell pixels"""
+    rng = np.random.default_rng(seed)
+    gh_, gw = max(2, int(h / cell) + 3), max(2, int(w / cell) + 3)
+    g = rng.random((gh_, gw))
+    z = nd_zoom(g, (h / (gh_ - 3) * 1.0, w / (gw - 3) * 1.0), order=3)
+    return np.clip(z[:h, :w], 0, 1)
+
+
+def fbm2(h, w, cell, seed, o=4):
+    t = np.zeros((h, w))
+    amp, n = 0.5, 0
+    for k in range(o):
+        t += amp * noise2(h, w, max(2, cell / (2 ** k)), seed + k * 13)
+        n += amp
+        amp *= 0.5
+    return t / n
+
+
+CORNER = np.array(L.CORNER)          # [z][x] heights at the 1 m grid corners
+PPM = 10                              # terrain texture pixels per metre
+
+
+def height_at(x, z):
+    """bilinear terrain height at any point"""
+    fx, fz = x - L.GX0, z - L.GZ0
+    i, j = int(min(max(math.floor(fx), 0), L.GNX - 1)), int(min(max(math.floor(fz), 0), L.GNZ - 1))
+    u, v = fx - i, fz - j
+    c = CORNER
+    return (c[j][i] * (1 - u) * (1 - v) + c[j][i + 1] * u * (1 - v) + c[j + 1][i] * (1 - u) * v + c[j + 1][i + 1] * u * v)
+
+
+def slope_at(x, z):
+    e = 0.5
+    return math.hypot(height_at(x + e, z) - height_at(x - e, z), height_at(x, z + e) - height_at(x, z - e)) / (2 * e)
+
+
+# ───────────────────────── the terrain texture (baked, top-down) ─────────────────────────
+def bake_terrain():
+    W, H = L.GNX * PPM, L.GNZ * PPM
+    # heights per pixel (image row 0 = north = high z)
+    hi = nd_zoom(CORNER, (H / L.GNZ, W / L.GNX), order=1)[:H, :W]
+    hi = np.flipud(hi)
+    gy, gx = np.gradient(hi, 1.0 / PPM)
+    slope = np.hypot(gx, gy)
+    n1 = fbm2(H, W, 120, 1)
+    n2 = fbm2(H, W, 40, 2)
+    n3 = fbm2(H, W, 8, 3)
+    wy = L.WATER_Y
+    col = np.zeros((H, W, 3))
+    meadow = np.array((0.38, 0.60, 0.22))
+    meadow2 = np.array((0.52, 0.66, 0.26))
+    forest = np.array((0.10, 0.27, 0.13))
+    forest2 = np.array((0.16, 0.33, 0.15))
+    rock = np.array((0.46, 0.45, 0.44))
+    rock2 = np.array((0.34, 0.33, 0.34))
+    scree = np.array((0.62, 0.60, 0.56))
+    snow = np.array((0.94, 0.96, 0.99))
+    pebble = np.array((0.66, 0.63, 0.56))
+    bed = np.array((0.30, 0.46, 0.36))
+    deep = np.array((0.10, 0.24, 0.28))
+    m = (n2[..., None] * meadow + (1 - n2[..., None]) * meadow2)
+    col[:] = m
+    fw = smoothstep(0.36, 0.5, n1) * smoothstep(wy + 0.4, wy + 2.0, hi) * (1 - smoothstep(30, 42, hi))
+    fw *= (1 - smoothstep(5.5, 7.5, slope))
+    # the airstrip meadow stays open
+    yy, xx = np.mgrid[0:H, 0:W]
+    px = xx / PPM + L.GX0
+    pz = (H - 1 - yy) / PPM + L.GZ0
+    m0, m1, m2, m3 = L.MEADOW
+    fw *= 1 - ((px > m0) & (px < m1) & (pz > m2) & (pz < m3 - 2))
+    fcol = n3[..., None] * forest + (1 - n3[..., None]) * forest2
+    col = col * (1 - fw[..., None]) + fcol * fw[..., None]
+    strata = 0.5 + 0.5 * np.sin(hi * 1.7 + n2 * 6)
+    rcol = rock * strata[..., None] + rock2 * (1 - strata[..., None])
+    rcol = rcol * (0.85 + 0.3 * n3[..., None])
+    rw = np.maximum(smoothstep(6.0, 9.0, slope) * smoothstep(wy + 4, wy + 12, hi), smoothstep(26, 40, hi) * 0.9)
+    col = col * (1 - rw[..., None]) + rcol * rw[..., None]
+    sw = smoothstep(2.0, 4.0, slope) * smoothstep(22, 34, hi) * (1 - smoothstep(7.0, 9.0, slope)) * 0.45
+    col = col * (1 - sw[..., None]) + scree * sw[..., None]
+    snowline = 27 + 4 * n1
+    snw = smoothstep(snowline - 4, snowline + 4, hi) * (1 - smoothstep(8.0, 12.0, slope) * 0.5)
+    col = col * (1 - snw[..., None]) + snow * snw[..., None]
+    # shores and the lake bed (seen through the clear water)
+    shore = smoothstep(wy - 0.5, wy, hi) * (1 - smoothstep(wy + 0.35, wy + 0.8, hi))
+    col = col * (1 - shore[..., None]) + pebble[None, None, :] * (0.85 + 0.3 * n3[..., None]) * shore[..., None]
+    under = 1 - smoothstep(wy - 0.6, wy - 0.1, hi)
+    depth = np.clip((wy - hi) / wy, 0, 1)
+    bcol = bed * (1 - depth[..., None]) + deep * depth[..., None]
+    col = col * (1 - under[..., None]) + bcol * under[..., None]
+    # sunlight baked in (soft), so the relief reads from far away
+    nx, nz = -gx, gy
+    ny = np.ones_like(hi)
+    ln = np.sqrt(nx * nx + ny * ny + nz * nz)
+    sun = np.array((0.45, 0.75, 0.48))
+    sun /= np.linalg.norm(sun)
+    lam = np.clip((nx * sun[0] * 0.35 + ny * sun[1] + nz * sun[2] * 0.35) / np.sqrt(nx * nx * 0.1225 + ny * ny + nz * nz * 0.1225), 0, 1)
+    col *= (0.55 + 0.55 * lam)[..., None]
+    # wildflowers sprinkled on the meadows
+    rng = np.random.default_rng(7)
+    fl = (rng.random((H, W)) > 0.985) & (hi > wy + 0.4) & (hi < 10) & (slope < 0.5) & (fw < 0.3) & (rw < 0.2)
+    pal = np.array([(0.98, 0.84, 0.18), (0.95, 0.45, 0.65), (0.72, 0.48, 0.90), (0.98, 0.98, 0.95), (0.98, 0.55, 0.20)])
+    col[fl] = pal[rng.integers(0, len(pal), fl.sum())]
+    # runway asphalt painted in
+    r0, r1, r2, r3 = L.RUNWAY
+    rw_ = (px >= r0) & (px <= r1) & (pz >= r2) & (pz <= r3)
+    col[rw_] = np.array((0.24, 0.25, 0.27)) * (0.9 + 0.2 * n3[rw_][..., None])
+    out = tpath('terrain.jpg')
+    Image.fromarray((np.clip(col, 0, 1) * 255).astype(np.uint8)).save(out, quality=88)
+    return out
+
+
+def bake_peaks():
+    """the far world painted on the walls: sky, two snowy ranges fading into haze, a pine ridge.
+    u tiles every 96 m, v = y / WALL_TOP"""
+    W, H = 2048, 1024
+    T = L.WALL_TOP
+    ys = T * (1 - (np.arange(H) + 0.5) / H)            # metres per row (row 0 = top)
+    u = np.arange(W) / W
+    Y = np.repeat(ys[:, None], W, 1)
+
+    def ridge(fs, amp, base, seed, sharp=1.6):
+        r = np.random.default_rng(seed)
+        p = np.zeros(W)
+        for k, f in enumerate(fs):
+            ph = r.random()
+            p += (1 - np.abs(np.sin(np.pi * (f * u + ph)))) ** sharp * amp / (1.5 ** k)
+        for f in (23, 41):
+            p += np.sin(2 * np.pi * (f * u + r.random())) * 0.35
+        return base + p
+
+    sky_lo, sky_hi = np.array((0.84, 0.90, 0.96)), np.array((0.36, 0.60, 0.92))
+    t = np.clip((Y - 14) / (T - 14), 0, 1)[..., None] ** 0.8
+    img = sky_lo * (1 - t) + sky_hi * t
+    alpha = np.clip((T - Y) / 10.0, 0, 1)
+    tex = fbm2(H, W, 60, 51)
+    tex2 = fbm2(H, W, 14, 53)
+    sun_dir = -1.0     # light from the left
+
+    def paint(prof, rockc, snowc, snowline, haze):
+        smooth = gaussian_filter(np.concatenate([prof, prof, prof]), 22)[W:2 * W]
+        d = np.gradient(smooth) * W / 96.0          # metres per metre
+        lit = np.clip(0.8 + sun_dir * d * 0.45, 0.5, 1.08)[None, :]
+        lit = gaussian_filter(np.repeat(lit, H, 0), (0, 6), mode='wrap')
+        lit = lit * (0.9 + 0.2 * tex)
+        inside = Y <= prof[None, :]
+        depth = prof[None, :] - Y
+        rock = rockc[None, None, :] * (lit * (0.78 + 0.32 * tex + 0.12 * tex2))[..., None]
+        # snow: on the upper slopes, with a ragged lower edge and gullies
+        edge = snowline + 4 * (tex - 0.5) * 2 + 3 * (tex2 - 0.5)
+        sn = (Y > edge) & (depth < 2.5 + (Y - snowline) * 1.6)
+        snow = snowc[None, None, :] * np.clip(lit * 1.02, 0.55, 1.05)[..., None] * (0.92 + 0.08 * tex2[..., None])
+        c = np.where(sn[..., None], snow, rock)
+        c = c * (1 - haze) + img * haze
+        img[inside] = c[inside]
+    far = ridge((2, 3, 5, 8), 26, 24, 1)
+    paint(far, np.array((0.52, 0.58, 0.68)), np.array((0.95, 0.97, 1.0)), 40 + 3 * np.sin(u * 2 * np.pi * 3)[None, :], 0.5)
+    mid = ridge((3, 5, 7, 11), 18, 16, 2, sharp=1.3)
+    paint(mid, np.array((0.36, 0.39, 0.44)), np.array((0.96, 0.97, 1.0)), 30 + 2 * np.sin(u * 2 * np.pi * 4 + 1)[None, :], 0.18)
+    # the pine ridge
+    rng = np.random.default_rng(3)
+    fr = 11 + 2.0 * np.sin(2 * np.pi * (2 * u + 0.3)) + 1.2 * np.sin(2 * np.pi * (5 * u + 0.1))
+    saw = np.abs(((np.arange(W) / 9.0) % 1.0) - 0.5) * 2
+    fr = fr + saw * (0.8 + 0.6 * rng.random(W))
+    inside = Y <= fr[None, :]
+    green = np.array((0.11, 0.22, 0.17))[None, None, :] * (0.8 + 0.3 * tex2[..., None])
+    img[inside] = (green * 0.85 + img * 0.15)[inside]
+    out = tpath('peaks.png')
+    a_ = np.dstack([(np.clip(img, 0, 1) * 255).astype(np.uint8), (alpha * 255).astype(np.uint8)])
+    Image.fromarray(a_, 'RGBA').save(out)
+    return out
+
+
+def tex_rock(name, snow=False):
+    """a tileable rock face (strata, cracks), for the steep faces the top-down bake would smear"""
+    n = 512
+    a = fbm2(n, n, 96, 41 + snow)
+    b = fbm2(n, n, 20, 43 + snow)
+    c = fbm2(n, n, 5, 47 + snow)
+    # tile it: blend with the rolled copy
+    def tile(t):
+        w = np.minimum(np.arange(n), n - np.arange(n)) / (n / 2)
+        wx, wy_ = np.meshgrid(w, w)
+        r = np.roll(np.roll(t, n // 2, 0), n // 2, 1)
+        k = np.minimum(wx, wy_) ** 0.5
+        return t * k + r * (1 - k)
+    a, b, c = tile(a), tile(b), tile(c)
+    yy = np.mgrid[0:n, 0:n][0] / n
+    strata = 0.5 + 0.5 * np.sin(yy * 2 * np.pi * 6 + a * 7)
+    base = np.array((0.47, 0.46, 0.45)) * (0.7 + 0.35 * strata[..., None]) * (0.8 + 0.4 * b[..., None])
+    base *= (0.85 + 0.3 * c[..., None])
+    crack = (np.abs(b - 0.5) < 0.012)
+    base[crack] *= 0.45
+    if snow:
+        sn = smoothstep(0.52, 0.62, a * 0.6 + c * 0.4 + strata * 0.15)
+        base = base * (1 - sn[..., None]) + np.array((0.93, 0.95, 0.99)) * sn[..., None]
+    else:
+        moss = smoothstep(0.6, 0.7, b * 0.7 + c * 0.3) * 0.6
+        base = base * (1 - moss[..., None]) + np.array((0.20, 0.34, 0.16)) * moss[..., None]
+    out = tpath(name)
+    Image.fromarray((np.clip(base, 0, 1) * 255).astype(np.uint8)).save(out, quality=88)
+    return out
+
+
+# ───────────────────────── the world ─────────────────────────
+def build_terrain():
+    print('terrain')
     M = scene()
-    M.add('shallow', '#4FB0E4', rough=0.3, emit='#2F8CC8', strength=0.15)
-    M.add('foam', '#EAF7FF', rough=0.6, emit='#FFFFFF', strength=0.2)
+    M.add('terrain', '#ffffff', rough=0.92, tex=bake_terrain(), tile=1.0)
+    M.tile['terrain'] = None
+    M.add('crag', '#ffffff', rough=0.95, tex=tex_rock('crag.jpg'), tile=10.0)
+    M.add('cragsnow', '#ffffff', rough=0.9, tex=tex_rock('cragsnow.jpg', True), tile=10.0)
     P = PB(M)
-    G = L.GRID
-    for j in range(L.GNZ):
-        for i in range(L.GNX):
-            x, z = L.GX0 + i + 0.5, L.GZ0 + j + 0.5
-            if G[j][i] != 0 or not L.owned(x, z):
-                continue
-            near = 9
-            for dj in range(-2, 3):
-                for di in range(-2, 3):
-                    jj, ii = j + dj, i + di
-                    if 0 <= jj < L.GNZ and 0 <= ii < L.GNX and 0 < G[jj][ii] < L.BLOCK:
-                        near = min(near, max(abs(dj), abs(di)))
-                    elif 0 <= jj < L.GNZ and 0 <= ii < L.GNX and G[jj][ii] == L.BLOCK and max(abs(dj), abs(di)) == 1:
-                        near = min(near, 1)
-            if near > 2:
-                continue
-            m = 'foam' if near == 1 and L._hash(i, j, 5) > 0.25 else 'shallow'
-            yy = L.WATER_Y + (0.03 if m == 'foam' else 0.02)
-            B = P.at(x, z)
-            B.faces(B.a(m), [(x - 0.5, yy, z - 0.5), (x - 0.5, yy, z + 0.5), (x + 0.5, yy, z + 0.5), (x + 0.5, yy, z - 0.5)], [[0, 1, 2, 3]])
-    P.emit('sea')
-    finish('sea')
-
-
-ISLE = {n[0]: n for n in L.ISLES}
-TOP_COL = {
-    'sand': '#EAD48E', 'grass': '#62B84C', 'grassB': '#58AD45', 'grass2': '#3F9A3F', 'grass2B': '#38903A', 'rock': '#8E7D6C', 'rockB': '#857463',
-    'snow': '#F4F6F8', 'ash': '#5A524E', 'lava': '#FF5A1A', 'runway': '#4A4E55', 'pave': '#B9B2A6', 'path': '#D8C49A',
-    'field1': '#E7C84A', 'field2': '#9ACD4A', 'field3': '#C99A55', 'dirt': '#8A6A44', 'moss': '#4C8E3C',
-}
-
-
-def top_mat(i, j, h, kind):
-    x, z = L.GX0 + i + 0.5, L.GZ0 + j + 0.5
-    ch = L._hash(i // 2, j // 2, 3) > 0.5
-    if kind == 'hq':
-        if L.RUNWAY[0] <= x <= L.RUNWAY[1] and L.RUNWAY[2] <= z <= L.RUNWAY[3]:
-            return 'runway'
-        if z < 13.5:
-            return 'pave'
-        return 'grassB' if ch else 'grass'
-    if kind == 'stack':
-        return 'moss'
-    if h <= 1:
-        return 'sand'
-    if kind == 'volcano':
-        v = ISLE['volcano']
-        if math.hypot(x - v[1], z - v[2]) < v[3] * 0.24:
-            return 'lava'
-        return 'ash' if h >= 17 else ('rockB' if ch else 'rock') if h >= 10 else ('grassB' if ch else 'grass')
-    if kind == 'mountain':
-        if h >= 36:
-            return 'snow'
-        if h >= 27:
-            return 'rockB' if ch else 'rock'
-        if 9 <= h <= 21 and L._hash(i // 3, j // 2, 11) > 0.35:
-            return ('field1', 'field2', 'field3')[(h // 3 + int(L._hash(i // 4, j // 3, 12) * 3)) % 3]
-        return ('grass2B' if ch else 'grass2') if h > 12 else ('grassB' if ch else 'grass')
-    if h <= 3:
-        return 'grassB' if ch else 'grass'
-    return 'grass2B' if ch else 'grass2'
-
-
-def side_mats(top, h):
-    """(lip material, body material) of an exposed side"""
-    if top in ('sand',):
-        return None, 'sand'
-    if top in ('moss',):
-        return 'moss', 'rockside'
-    if top in ('rock', 'rockB', 'ash', 'snow', 'lava'):
-        return (None if top != 'snow' else 'snow'), ('ash' if top in ('ash', 'lava') else 'rockside')
-    if top in ('runway', 'pave'):
-        return None, 'pave'
-    return top, ('dirt' if h < 10 else 'rockside')
-
-
-def build_islands():
-    print('islands')
-    M = scene()
-    for k, c in TOP_COL.items():
-        if k == 'lava':
-            M.add(k, c, emit='#FF5A1A', strength=3.0)
-        else:
-            M.add(k, c, rough=0.9)
-    M.add('rockside', '#ffffff', rough=0.95, tex=tex_cliff(), tile=8.0)
-    for k, c in (('trunk', '#6A4A2A'), ('leaf', '#3F9A3F'), ('leaf2', '#5CB84A'), ('pine', '#2E7A3C'), ('palm', '#4CAF50'),
-                 ('wall', '#F3EBDD'), ('wall2', '#F2D7B5'), ('wall3', '#DDE8F0'), ('roofR', '#C8453A'), ('roofB', '#3A6FB8'),
-                 ('roofT', '#2E9A8A'), ('roofO', '#E08A2E'), ('door', '#3A2A20'), ('wood', '#9A6A3A'), ('stone', '#A8A29A'),
-                 ('hangar', '#9AA3AE'), ('line', '#F2F2F2'), ('yellow', '#FFD84A'), ('red', '#D8342A'), ('white', '#F6F6F6'), ('rope', '#C8B08A')):
-        M.add(k, c, rough=0.85)
-    M.add('window', '#FFE6A0', emit='#FFC860', strength=1.5)
-    M.add('glass', '#9FE0FF', emit='#9FE0FF', strength=0.8)
-    M.add('lamp', '#FFF2A0', emit='#FFE060', strength=6)
-    G = L.GRID
-    K = L.KIND
-    P = PB(M)
-    used = set()          # cells with something built on them (no trees)
-    TOP = [[None] * L.GNX for _ in range(L.GNZ)]
-    for j in range(L.GNZ):
-        for i in range(L.GNX):
-            if 0 < G[j][i] < L.BLOCK:
-                TOP[j][i] = top_mat(i, j, G[j][i], K[j][i])
-
-    def flat(i, j):
-        h = G[j][i]
-        return all(0 <= j + dj < L.GNZ and 0 <= i + di < L.GNX and G[j + dj][i + di] == h for dj in (-1, 0, 1) for di in (-1, 0, 1))
-
-    # ── houses (placed first: their cells become paths) ──
-    houses = []
-    for ti, (tx, tz, tr, tn) in enumerate(L.TOWNS):
-        cand = []
-        for j in range(L.GNZ):
-            for i in range(L.GNX):
-                x, z = L.GX0 + i + 0.5, L.GZ0 + j + 0.5
-                h = G[j][i]
-                if not (2 <= h < L.BLOCK) or math.hypot(x - tx, z - tz) > tr or not flat(i, j) or TOP[j][i] in ('runway', 'lava', 'snow'):
-                    continue
-                cand.append((L._hash(i, j, 70 + ti), i, j))
-        cand.sort()
-        n = 0
-        for _, i, j in cand:
-            x, z = L.GX0 + i + 0.5, L.GZ0 + j + 0.5
-            if any(math.hypot(x - hx, z - hz) < 1.8 for (hx, hz, *_r) in houses):
-                continue
-            houses.append((x, z, G[j][i], i, j, ti, n))
-            n += 1
-            if n >= tn:
-                break
-    for (x, z, h, i, j, ti, n) in houses:
-        TOP[j][i] = 'path'
-        used.add((i, j))
-        for (di, dj) in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            ii, jj = i + di, j + dj
-            if 0 <= ii < L.GNX and 0 <= jj < L.GNZ and G[jj][ii] == h and L._hash(ii, jj, 71) > 0.45:
-                TOP[jj][ii] = 'path'
-                used.add((ii, jj))
-
-    # ── greedy top faces per parcel ──
+    S = 1.0
     for (cx, cz) in L.CELLS:
-        i0, j0 = cx * 16 - L.GX0, cz * 16 - L.GZ0
-        done = [[False] * 16 for _ in range(16)]
+        B = P.at(cx * 16 + 8, cz * 16 + 8)
+        verts, faces, uvs = [], [], []
+        for dj in range(17):
+            for di in range(17):
+                x, z = cx * 16 + di, cz * 16 + dj
+                i, j = x - L.GX0, z - L.GZ0
+                verts.append((float(x), float(CORNER[j][i]), float(z)))
+        steep = {'crag': ([], []), 'cragsnow': ([], [])}
         for dj in range(16):
             for di in range(16):
-                i, j = i0 + di, j0 + dj
-                if done[dj][di] or not (0 < G[j][i] < L.BLOCK):
+                a = dj * 17 + di
+                q = [a, a + 17, a + 18, a + 1]
+                hs = [verts[k][1] for k in q]
+                if max(hs) - min(hs) > 2.6 and max(hs) > 14:      # a steep high face: side-projected rock
+                    m = 'cragsnow' if min(hs) > 36 + 8 * L.fbm(verts[a][0] * 0.05, verts[a][2] * 0.05, 1) else 'crag'
+                    base = len(steep[m][0])
+                    steep[m][0].extend(verts[k] for k in q)
+                    steep[m][1].append([base, base + 1, base + 2, base + 3])
                     continue
-                key = (G[j][i], TOP[j][i])
-                w = 1
-                while di + w < 16 and not done[dj][di + w] and 0 < G[j][i + w] < L.BLOCK and (G[j][i + w], TOP[j][i + w]) == key:
-                    w += 1
-                hgt = 1
-                while dj + hgt < 16:
-                    jj = j + hgt
-                    if all(not done[dj + hgt][di + q] and 0 < G[jj][i + q] < L.BLOCK and (G[jj][i + q], TOP[jj][i + q]) == key for q in range(w)):
-                        hgt += 1
-                    else:
-                        break
-                for a in range(hgt):
-                    for b in range(w):
-                        done[dj + a][di + b] = True
-                x0, z0 = L.GX0 + i, L.GZ0 + j
-                y = float(key[0])
-                B = P.at(x0 + 0.5, z0 + 0.5)
-                B.faces(B.a(key[1]), [(x0, y, z0), (x0, y, z0 + hgt), (x0 + w, y, z0 + hgt), (x0 + w, y, z0 + w * 0 + 0)], [[0, 1, 2, 3]])
-        # (the last vertex above is (x0 + w, y, z0))
+                faces.append(q)
+                uvs.append([((verts[k][0] - L.GX0) / L.GNX, (verts[k][2] - L.GZ0) / L.GNZ) for k in q])
+        B.faces(B.a('terrain'), verts, faces, smooth=True, uvs=uvs)
+        for m, (vs, fs) in steep.items():
+            if fs:
+                B.faces(B.a(m), vs, fs, smooth=False)
+    P.emit('ter')
+    finish('terrain')
 
-    # ── sides: wherever the neighbour is lower ──
-    def neigh(i, j):
-        if 0 <= i < L.GNX and 0 <= j < L.GNZ:
-            v = G[j][i]
-            return -1 if v == L.BLOCK else v
-        return -1
-    for j in range(L.GNZ):
-        for i in range(L.GNX):
-            h = G[j][i]
-            if not (0 < h < L.BLOCK):
+
+def pine(B, x, y, z, s, m, m2):
+    B.cyl(x, y - 0.05, z, 0.05 * s, 0.4 * s, 'trunk', seg=4, smooth=False, caps=False)
+    B.cyl(x, y + 0.25 * s, z, 0.42 * s, 0.75 * s, m, seg=7, r_top=0.0, smooth=True)
+    B.cyl(x, y + 0.7 * s, z, 0.3 * s, 0.7 * s, m2, seg=7, r_top=0.0, smooth=True)
+
+
+def build_nature():
+    """pines on the slopes, wildflowers on the meadows, the airstrip, the HQ, a lodge and a dock on the lake"""
+    print('nature')
+    M = scene()
+    for k, c in (('pine', '#1E4A2A'), ('pine2', '#2A5C30'), ('pine3', '#173F26'), ('trunk', '#4A3422'),
+                 ('fy', '#F7D52E'), ('fp', '#F26FA6'), ('fv', '#A97BE6'), ('fw', '#FAFAF4'), ('fo', '#F7882E'), ('stem', '#3E7A2A'),
+                 ('hangar', '#9AA3AE'), ('roof', '#7A2F24'), ('line', '#F2F2F2'), ('yellow', '#FFD84A'), ('white', '#F6F6F6'),
+                 ('wood', '#8A5E36'), ('wood2', '#6A4426'), ('stone', '#8E8A84'), ('door', '#2A1E16')):
+        M.add(k, c, rough=0.85)
+    M.add('glass', '#9FE0FF', emit='#9FE0FF', strength=0.6, rough=0.1)
+    M.add('lamp', '#FFF2A0', emit='#FFE060', strength=6)
+    M.add('window', '#FFE6A0', emit='#FFC860', strength=1.2)
+    P = PB(M)
+    wy = L.WATER_Y
+    # ── pines ──
+    n_tree = 0
+    rng = np.random.default_rng(5)
+    for zz in np.arange(L.Z0 + 0.4, L.Z1, 0.95):
+        for xx in np.arange(L.X0 + 0.4, L.X1, 0.95):
+            x, z = xx + (rng.random() - 0.5) * 0.7, zz + (rng.random() - 0.5) * 0.7
+            if not L.owned(x, z) or L.edge_dist(x, z) < 0.6:
                 continue
-            x0, z0 = L.GX0 + i, L.GZ0 + j
-            B = P.at(x0 + 0.5, z0 + 0.5)
-            lip, body = side_mats(TOP[j][i], h)
-            for (di, dj, pa, pb) in ((1, 0, (x0 + 1, z0), (x0 + 1, z0 + 1)), (-1, 0, (x0, z0 + 1), (x0, z0)),
-                                     (0, 1, (x0 + 1, z0 + 1), (x0, z0 + 1)), (0, -1, (x0, z0), (x0 + 1, z0))):
-                nh = neigh(i + di, j + dj)
-                if nh < 0 or nh >= h:
+            h = height_at(x, z)
+            if h < wy + 0.5 or h > 42:
+                continue
+            sl = slope_at(x, z)
+            if sl > 6.5:
+                continue
+            m0, m1, m2, m3 = L.MEADOW
+            if m0 < x < m1 and m2 < z < m3 - 2:
+                if rng.random() > 0.03 or L.RUNWAY[0] - 2 < x < L.RUNWAY[1] + 2:
                     continue
-                lo = 0.0 if nh == 0 else float(nh)
-                mid = max(lo, h - 0.25) if lip else float(h)
-                if mid > lo:
-                    B.faces(B.a(body), [(pa[0], lo, pa[1]), (pb[0], lo, pb[1]), (pb[0], mid, pb[1]), (pa[0], mid, pa[1])], [[0, 1, 2, 3]])
-                if lip and h > mid:
-                    B.faces(B.a(lip), [(pa[0], mid, pa[1]), (pb[0], mid, pb[1]), (pb[0], h, pb[1]), (pa[0], h, pa[1])], [[0, 1, 2, 3]])
-
-    # ── houses ──
-    walls = ('wall', 'wall2', 'wall3')
-    roofs = ('roofR', 'roofB', 'roofT', 'roofO')
-    for (x, z, h, i, j, ti, n) in houses:
-        B = P.at(x, z)
-        r = L._hash(i, j, 80)
-        w, d, hh = 0.62 + r * 0.25, 0.5 + L._hash(i, j, 81) * 0.2, 0.42 + L._hash(i, j, 82) * 0.22
-        if L._hash(i, j, 83) > 0.5:
-            w, d = d, w
-        wall, roof = walls[int(L._hash(i, j, 84) * 3)], roofs[int(L._hash(i, j, 85) * 4)]
-        y = float(h)
-        if n == 0 and ti in (0, 2):         # the town hall / temple: a tower with a spire
-            B.box2(x - 0.4, y, z - 0.4, x + 0.4, y + 1.6, z + 0.4, 'stone')
-            B.faces(B.a('roofR' if ti == 0 else 'roofT'), [(x - 0.5, y + 1.6, z - 0.5), (x + 0.5, y + 1.6, z - 0.5), (x + 0.5, y + 1.6, z + 0.5), (x - 0.5, y + 1.6, z + 0.5), (x, y + 2.6, z)],
-                    [[0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4]])
-            B.box(x, y + 1.15, z - 0.41, 0.22, 0.22, 0.02, 'window')
-            B.box(x, y + 0.2, z - 0.41, 0.2, 0.4, 0.02, 'door')
-            continue
-        B.box2(x - w / 2, y, z - d / 2, x + w / 2, y + hh, z + d / 2, wall)
-        ov = 0.07
-        if w >= d:   # ridge along x
-            vs = [(x - w / 2 - ov, y + hh, z - d / 2 - ov), (x + w / 2 + ov, y + hh, z - d / 2 - ov), (x + w / 2 + ov, y + hh + 0.32, z), (x - w / 2 - ov, y + hh + 0.32, z),
-                  (x - w / 2 - ov, y + hh, z + d / 2 + ov), (x + w / 2 + ov, y + hh, z + d / 2 + ov)]
-            B.faces(B.a(roof), vs, [[0, 1, 2, 3], [5, 4, 3, 2]])
-            B.faces(B.a(wall), [(x - w / 2, y + hh, z - d / 2), (x - w / 2, y + hh, z + d / 2), (x - w / 2, y + hh + 0.3, z), (x + w / 2, y + hh, z - d / 2), (x + w / 2, y + hh, z + d / 2), (x + w / 2, y + hh + 0.3, z)], [[0, 1, 2], [3, 5, 4]])
-            B.box(x, y + 0.14, z - d / 2 - 0.01, 0.14, 0.28, 0.02, 'door')
-            B.box(x + w * 0.28, y + hh * 0.62, z - d / 2 - 0.01, 0.12, 0.12, 0.02, 'window')
-            B.box(x - w * 0.28, y + hh * 0.62, z - d / 2 - 0.01, 0.12, 0.12, 0.02, 'window')
-        else:        # ridge along z
-            vs = [(x - w / 2 - ov, y + hh, z - d / 2 - ov), (x - w / 2 - ov, y + hh, z + d / 2 + ov), (x, y + hh + 0.32, z + d / 2 + ov), (x, y + hh + 0.32, z - d / 2 - ov),
-                  (x + w / 2 + ov, y + hh, z - d / 2 - ov), (x + w / 2 + ov, y + hh, z + d / 2 + ov)]
-            B.faces(B.a(roof), vs, [[0, 1, 2, 3], [5, 4, 3, 2]])
-            B.faces(B.a(wall), [(x - w / 2, y + hh, z - d / 2), (x + w / 2, y + hh, z - d / 2), (x, y + hh + 0.3, z - d / 2), (x - w / 2, y + hh, z + d / 2), (x + w / 2, y + hh, z + d / 2), (x, y + hh + 0.3, z + d / 2)], [[0, 1, 2], [4, 3, 5]])
-            B.box(x - w / 2 - 0.01, y + 0.14, z, 0.02, 0.28, 0.14, 'door')
-            B.box(x - w / 2 - 0.01, y + hh * 0.62, z + d * 0.28, 0.02, 0.12, 0.12, 'window')
-        if L._hash(i, j, 86) > 0.6:
-            B.box(x + w * 0.25, y + hh + 0.3, z + 0.1, 0.09, 0.3, 0.09, 'stone')
-
-    # ── windmill towers (the blades spin in the scene) ──
-    for wm in L.WINDMILLS:
-        x, z, y = wm['x'], wm['z'], float(wm['y'])
-        c = L.cell_of(x, z)
-        used.add(c)
-        B = P.at(x, z)
-        B.cyl(x, y, z, 0.32, 1.9, 'white', seg=8, r_top=0.22)
-        B.faces(B.a('roofR'), [(x + math.cos(a) * 0.3, y + 1.9, z + math.sin(a) * 0.3) for a in [k * math.pi / 4 for k in range(8)]] + [(x, y + 2.35, z)],
-                [[k, (k + 1) % 8, 8] for k in range(8)][::-1])
-        B.box(x, y + 1.95, z - 0.3, 0.12, 0.12, 0.2, 'wood')
-        B.box(x, y + 0.2, z - 0.31, 0.16, 0.4, 0.02, 'door')
-
-    # ── lighthouse ──
-    lx, lz, ly = L.LIGHTHOUSE
-    used.add(L.cell_of(lx, lz))
-    B = P.at(lx, lz)
-    for k in range(5):
-        B.cyl(lx, ly + k * 0.6, lz, 0.42 - k * 0.04, 0.6, 'red' if k % 2 == 0 else 'white', seg=10, r_top=0.38 - k * 0.04)
-    B.cyl(lx, ly + 3.0, lz, 0.38, 0.08, 'stone', seg=10)
-    B.cyl(lx, ly + 3.08, lz, 0.2, 0.42, 'lamp', seg=8)
-    B.cyl(lx, ly + 3.5, lz, 0.28, 0.32, 'red', seg=8, r_top=0.0)
-
-    # ── piers + moored boats next to the towns ──
-    for ti, (tx, tz, tr, tn) in enumerate(L.TOWNS):
-        best = None
-        for k in range(24):
-            a = 2 * math.pi * k / 24
-            for dd in range(2, 16):
-                x, z = tx + math.cos(a) * dd, tz + math.sin(a) * dd
-                if L.gh(x, z) == 0:
-                    ok = all(L.gh(x + math.cos(a) * q, z + math.sin(a) * q) == 0 and L.free(x + math.cos(a) * q, z + math.sin(a) * q, 1.0) for q in (0.5, 1.5, 2.5, 3.2))
-                    if ok and (best is None or dd < best[0]):
-                        best = (dd, x, z, a)
-                    break
-        if not best:
-            continue
-        _, x, z, a = best
-        ca, sa = math.cos(a), math.sin(a)
-        for q in range(7):
-            px, pz = x + ca * (q * 0.45 - 0.3), z + sa * (q * 0.45 - 0.3)
-            if not fits(px - 0.4, pz - 0.4, px + 0.4, pz + 0.4):
+            if L.x_hq(x, z):
+                continue
+            dens = L.fbm(x * 0.12, z * 0.12, 1)
+            p = np.clip((dens - 0.30) * 3.5, 0, 1) * (1 - np.clip((h - 26) / 12, 0, 1)) * (1 - np.clip((sl - 2.0) / 4.5, 0, 1) * 0.7)
+            if rng.random() > p * 0.85:
+                continue
+            s = (0.7 + rng.random() * 0.9) * (1.15 - 0.4 * np.clip(h / 40, 0, 1))
+            if not fits(x - 0.45 * s, z - 0.45 * s, x + 0.45 * s, z + 0.45 * s):
+                continue
+            mm = ('pine', 'pine2', 'pine3')[int(rng.random() * 3)]
+            pine(P.at(x, z), x, h - min(0.5, sl * 0.08) * s, z, s, mm, 'pine2' if mm != 'pine2' else 'pine')
+            n_tree += 1
+            if n_tree >= 2600:
                 break
-            B = P.at(px, pz)
-            B.box(px, L.WATER_Y + 0.32, pz, 0.5, 0.06, 0.5, 'wood', yaw=-math.degrees(a))
-            if q % 2 == 0:
-                B.box(px, L.WATER_Y + 0.1, pz, 0.08, 0.5, 0.08, 'wood')
-        bx, bz = x + ca * 1.6 - sa * 0.7, z + sa * 1.6 + ca * 0.7
-        if fits(bx - 0.6, bz - 0.6, bx + 0.6, bz + 0.6):
-            B = P.at(bx, bz)
-            B.box(bx, L.WATER_Y + 0.12, bz, 0.34, 0.16, 0.8, 'red' if ti % 2 else 'roofB', yaw=-math.degrees(a) + 90)
-            B.box(bx, L.WATER_Y + 0.22, bz, 0.26, 0.04, 0.6, 'wood', yaw=-math.degrees(a) + 90)
-
-    # ── rope bridges between close sea stacks ──
-    st = sorted(L.STACKS, key=lambda s: s[0])
-    bridges = 0
-    for a_ in range(len(st)):
-        for b_ in range(a_ + 1, len(st)):
-            sa_, sb = st[a_], st[b_]
-            d = math.hypot(sa_[0] - sb[0], sa_[1] - sb[1])
-            if d > 10 or min(sa_[3], sb[3]) < 18 or bridges >= 4:
-                continue
-            y = min(sa_[3], sb[3]) - 5
-            ux, uz = (sb[0] - sa_[0]) / d, (sb[1] - sa_[1]) / d
-            n = int(d / 0.35)
-            for k in range(n + 1):
-                t = k / n
-                if t * d < sa_[2] - 0.2 or (1 - t) * d < sb[2] - 0.2:
-                    continue
-                px, pz = sa_[0] + ux * d * t, sa_[1] + uz * d * t
-                if not fits(px - 0.35, pz - 0.35, px + 0.35, pz + 0.35):
-                    continue
-                sag = math.sin(math.pi * t) * 0.9
-                B = P.at(px, pz)
-                B.box(px, y - sag, pz, 0.22, 0.04, 0.5, 'wood', yaw=-math.degrees(math.atan2(uz, ux)) + 90)
-            bridges += 1
-
-    # ── trees, palms, rocks ──
-    for j in range(L.GNZ):
-        for i in range(L.GNX):
-            h = G[j][i]
-            top = TOP[j][i]
-            if not (0 < h < L.BLOCK) or (i, j) in used or top is None:
-                continue
-            x, z = L.GX0 + i + 0.5 + (L._hash(i, j, 94) - 0.5) * 0.4, L.GZ0 + j + 0.5 + (L._hash(i, j, 95) - 0.5) * 0.4
-            k = K[j][i]
-            r = L._hash(i, j, 91)
-            if not fits(x - 0.45, z - 0.45, x + 0.45, z + 0.45):
-                continue
-            y = float(h)
-            B = P.at(x, z)
-            s = 0.7 + L._hash(i, j, 92) * 0.6
-            if top == 'sand' and k in ('atoll', 'village', 'south', 'light', 'islet', 'stackfoot', 'north', 'harbour') and r > 0.86:
-                lean = (L._hash(i, j, 96) - 0.5) * 0.3
-                for q in range(4):
-                    B.box(x + lean * q * 0.25, y + 0.12 + q * 0.22, z, 0.07, 0.24, 0.07, 'trunk')
-                ty = y + 0.95
-                tx = x + lean
-                for q in range(4):
-                    a = q * math.pi / 2 + 0.4
-                    B.box(tx + math.cos(a) * 0.22, ty - 0.05, z + math.sin(a) * 0.22, 0.42, 0.05, 0.14, 'palm', yaw=-math.degrees(a))
-                continue
-            dens = {'mountain': 0.55, 'stack': 0.45, 'west': 0.5, 'harbour': 0.62, 'volcano': 0.72, 'rocks': 0.6, 'hq': 0.9}.get(k, 0.7)
-            if top in ('grass', 'grassB', 'grass2', 'grass2B', 'moss') and r > dens:
-                if h >= 12 or k == 'stack':
-                    B.box(x, y + 0.12 * s, z, 0.1 * s, 0.24 * s, 0.1 * s, 'trunk')
-                    for q, ww in enumerate((0.62, 0.44, 0.26)):
-                        B.box(x, y + (0.3 + q * 0.26) * s, z, ww * s, 0.24 * s, ww * s, 'pine')
-                else:
-                    B.box(x, y + 0.17 * s, z, 0.11 * s, 0.34 * s, 0.11 * s, 'trunk')
-                    B.box(x, y + 0.5 * s, z, 0.56 * s, 0.4 * s, 0.56 * s, 'leaf' if L._hash(i, j, 93) > 0.5 else 'leaf2')
-                    B.box(x, y + 0.78 * s, z, 0.34 * s, 0.22 * s, 0.34 * s, 'leaf2')
-            elif top in ('rock', 'rockB', 'ash') and r > 0.9:
-                B.box(x, y + 0.15, z, 0.4 * s, 0.3 * s, 0.35 * s, 'stone', yaw=r * 90)
-    # rocks in the shallows
-    for j in range(0, L.GNZ):
-        for i in range(0, L.GNX):
-            if G[j][i] != 0 or L._hash(i, j, 97) < 0.975:
-                continue
-            x, z = L.GX0 + i + 0.5, L.GZ0 + j + 0.5
-            if not L.owned(x, z) or not fits(x - 0.5, z - 0.5, x + 0.5, z + 0.5):
-                continue
-            near = any(0 < L.gh(x + dx, z + dz) < L.BLOCK for dx in (-2, 0, 2) for dz in (-2, 0, 2))
-            if near:
-                s = 0.4 + L._hash(i, j, 98) * 0.5
-                B = P.at(x, z)
-                B.box(x, L.WATER_Y + s * 0.2, z, s, s * 0.7, s * 0.8, 'stone', yaw=L._hash(i, j, 99) * 90)
-
-    # ── the pilot HQ (human scale) + mini runway markings ──
+    # ── wildflowers (human scale around the HQ meadow, small elsewhere) ──
+    n_fl = 0
+    cols = ('fy', 'fp', 'fv', 'fw', 'fo')
+    for k in range(20000):
+        if k % 3:
+            x, z = L.MEADOW[0] + rng.random() * (L.MEADOW[1] - L.MEADOW[0]), L.MEADOW[2] + rng.random() * (L.MEADOW[3] - L.MEADOW[2])
+        else:
+            x, z = L.X0 + rng.random() * (L.X1 - L.X0), L.Z0 + rng.random() * (L.Z1 - L.Z0)
+        if not L.owned(x, z) or L.edge_dist(x, z) < 1.0:
+            continue
+        h = height_at(x, z)
+        if h < wy + 0.35 or h > 9 or slope_at(x, z) > 0.45:
+            continue
+        if L.RUNWAY[0] - 0.6 < x < L.RUNWAY[1] + 0.6 and L.RUNWAY[2] - 0.6 < z < L.RUNWAY[3] + 0.6:
+            continue
+        if L.x_hq(x, z):
+            continue
+        near_hq = x < 15 and z < 48
+        if not near_hq and rng.random() > 0.35:
+            continue
+        s = (0.28 + rng.random() * 0.22) if near_hq else (0.12 + rng.random() * 0.08)
+        if not fits(x - 0.1, z - 0.1, x + 0.1, z + 0.1):
+            continue
+        B = P.at(x, z)
+        c = cols[int(rng.random() * len(cols))]
+        B.box(x, h + s * 0.45, z, 0.02, s * 0.9, 0.02, 'stem')
+        B.octa(x, h + s * 0.95, z, s * 0.16, s * 0.08, c)
+        n_fl += 1
+        if n_fl >= 1800:
+            break
+    print('  trees', n_tree, 'flowers', n_fl)
+    # ── the airstrip markings ──
+    ry = L.RUNWAY_Y + 0.012
     rx = (L.RUNWAY[0] + L.RUNWAY[1]) / 2
     for zz in np.arange(L.RUNWAY[2] + 3, L.RUNWAY[3] - 1, 2.0):
         B = P.at(rx, zz)
-        B.box(rx, L.RUNWAY_Y + 0.01, zz, 0.12, 0.02, 0.9, 'line')
+        B.box(rx, ry, zz, 0.12, 0.02, 0.9, 'line')
     for xx in (L.RUNWAY[0] + 0.15, L.RUNWAY[1] - 0.15):
-        for z0 in (L.RUNWAY[2], 16.0, 32.0):
-            z1 = min(L.RUNWAY[3], z0 + 16 if z0 > L.RUNWAY[2] else 16.0)
+        z0 = L.RUNWAY[2]
+        while z0 < L.RUNWAY[3] - 0.1:
+            z1 = min(L.RUNWAY[3], (math.floor(z0 / 16) + 1) * 16)
             B = P.at(xx, (z0 + z1) / 2)
-            B.box2(xx - 0.05, L.RUNWAY_Y + 0.005, z0 + 0.05, xx + 0.05, L.RUNWAY_Y + 0.02, z1 - 0.05, 'yellow')
-    for k in range(4):   # threshold stripes
+            B.box2(xx - 0.05, ry - 0.008, z0 + 0.05, xx + 0.05, ry + 0.004, z1 - 0.05, 'white')
+            z0 = z1
+    for k in range(4):
         B = P.at(rx, L.RUNWAY[2] + 0.8)
-        B.box(L.RUNWAY[0] + 0.5 + k * 0.67, L.RUNWAY_Y + 0.01, L.RUNWAY[2] + 0.8, 0.3, 0.02, 1.0, 'line')
+        B.box(L.RUNWAY[0] + 0.5 + k * 0.67, ry, L.RUNWAY[2] + 0.8, 0.3, 0.02, 1.0, 'line')
+    # runway edge lights
+    for zz in np.arange(L.RUNWAY[2] + 1, L.RUNWAY[3], 4.0):
+        for xx in (L.RUNWAY[0] - 0.25, L.RUNWAY[1] + 0.25):
+            B = P.at(xx, zz)
+            B.box(xx, ry + 0.06, zz, 0.06, 0.12, 0.06, 'lamp')
+    # ── the HQ (human scale) ──
     hx, hz = L.HANGAR
     B = P.at(hx, hz)
     y0 = L.RUNWAY_Y
+    B.box2(hx - 4.6, y0 - 0.6, hz - 3.6, hx + 4.6, y0 + 0.02, hz + 3.4, 'stone', collide=True)
     B.box2(hx - 4.2, y0, hz - 3.2, hx - 3.8, y0 + 4.2, hz + 3.0, 'hangar', collide=True)
     B.box2(hx + 3.8, y0, hz - 3.2, hx + 4.2, y0 + 4.2, hz + 3.0, 'hangar', collide=True)
     B.box2(hx - 4.2, y0, hz - 3.2, hx + 4.2, y0 + 4.2, hz - 2.8, 'hangar', collide=True)
     for k in range(9):
         a0, a1 = math.pi * k / 9, math.pi * (k + 1) / 9
         p = [(hx + math.cos(a) * 4.3, y0 + 4.2 + math.sin(a) * 1.8) for a in (a0, a1)]
-        B.faces(B.a('roofR'), [(p[0][0], p[0][1], hz - 3.3), (p[1][0], p[1][1], hz - 3.3), (p[1][0], p[1][1], hz + 3.1), (p[0][0], p[0][1], hz + 3.1)],
+        B.faces(B.a('roof'), [(p[0][0], p[0][1], hz - 3.3), (p[1][0], p[1][1], hz - 3.3), (p[1][0], p[1][1], hz + 3.1), (p[0][0], p[0][1], hz + 3.1)],
                 [[0, 1, 2, 3], [3, 2, 1, 0]])
     B.box(hx, y0 + 4.6, hz + 3.05, 5.0, 0.8, 0.1, 'yellow')
     tx, tz = hx + 6.0, hz - 1.0
     B.box2(tx - 0.9, y0, tz - 0.9, tx + 0.9, y0 + 6, tz + 0.9, 'hangar', collide=True)
     B.box2(tx - 1.3, y0 + 6, tz - 1.3, tx + 1.3, y0 + 7.4, tz + 1.3, 'glass')
-    B.box2(tx - 1.4, y0 + 7.4, tz - 1.4, tx + 1.4, y0 + 7.7, tz + 1.4, 'roofR')
+    B.box2(tx - 1.4, y0 + 7.4, tz - 1.4, tx + 1.4, y0 + 7.7, tz + 1.4, 'roof')
     B.box(tx, y0 + 8.1, tz, 0.08, 0.8, 0.08, 'white')
     B.box(tx, y0 + 8.55, tz, 0.16, 0.16, 0.16, 'lamp')
-    P.emit('isl')
-    finish('islands')
+    # ── a log lodge + a wooden dock where the meadow meets the north lake ──
+    lx, lz = 4.6, 43.5
+    ly = height_at(lx, lz)
+    B = P.at(lx, lz)
+    for q in range(6):
+        B.box2(lx - 1.2, ly + q * 0.22, lz - 0.9, lx + 1.2, ly + q * 0.22 + 0.2, lz + 0.9, 'wood' if q % 2 == 0 else 'wood2')
+    B.faces(B.a('roof'), [(lx - 1.45, ly + 1.3, lz - 1.1), (lx + 1.45, ly + 1.3, lz - 1.1), (lx + 1.45, ly + 2.1, lz), (lx - 1.45, ly + 2.1, lz)], [[0, 1, 2, 3]])
+    B.faces(B.a('roof'), [(lx + 1.45, ly + 1.3, lz + 1.1), (lx - 1.45, ly + 1.3, lz + 1.1), (lx - 1.45, ly + 2.1, lz), (lx + 1.45, ly + 2.1, lz)], [[0, 1, 2, 3]])
+    B.faces(B.a('wood2'), [(lx - 1.2, ly + 1.32, lz - 0.9), (lx - 1.2, ly + 1.32, lz + 0.9), (lx - 1.2, ly + 2.05, lz)], [[0, 1, 2]])
+    B.faces(B.a('wood2'), [(lx + 1.2, ly + 1.32, lz - 0.9), (lx + 1.2, ly + 2.05, lz), (lx + 1.2, ly + 1.32, lz + 0.9)], [[0, 1, 2]])
+    B.box(lx + 0.4, ly + 0.45, lz + 0.91, 0.36, 0.9, 0.04, 'door')
+    B.box(lx - 0.5, ly + 0.75, lz + 0.91, 0.4, 0.3, 0.04, 'window')
+    B.box(lx + 0.8, ly + 2.0, lz - 0.3, 0.25, 0.6, 0.25, 'stone')
+    for q in range(12):   # the dock
+        dz = 46.2 + q * 0.4
+        if dz >= 48:
+            break
+        B = P.at(8.5, dz)
+        B.box(8.5, wy + 0.25, dz, 1.0, 0.06, 0.36, 'wood')
+        if q % 2 == 0:
+            for sx in (-0.45, 0.45):
+                B.box(8.5 + sx, wy - 0.1, dz, 0.07, 0.8, 0.07, 'wood2')
+    P.emit('nat')
+    finish('nature')
 
 
-def build_cliffs():
-    """the canyon walls (rock, to the sky) + the painted horizon walls + ledges, caves, little temples, waterfall pools"""
-    print('cliffs')
+def build_walls():
+    """the painted far world on every edge of the estate, up to the height limit"""
+    print('walls')
     M = scene()
-    M.add('cliff', '#ffffff', rough=0.95, tex=tex_cliff(), tile=16.0)
-    unlit(M, 'horizon', tex_horizon(), 1.0)
-    for k, c in (('moss', '#4C8E3C'), ('pine', '#2E7A3C'), ('trunk', '#6A4A2A'), ('rock', '#857463'), ('cave', '#1E1A18'), ('vine', '#3E8A34'),
-                 ('temple', '#C8453A'), ('gold', '#F2C14E'), ('wood', '#9A6A3A')):
-        M.add(k, c, rough=0.9)
-    M.add('foam', '#F4FBFF', emit='#FFFFFF', strength=0.4)
-    G = L.GRID
+    unlit(M, 'peaks', bake_peaks(), 1.0)
     P = PB(M)
     T = L.WALL_TOP
-
-    def is_cliff(i, j):
-        return 0 <= i < L.GNX and 0 <= j < L.GNZ and G[j][i] == L.BLOCK
-
-    def open_(i, j):
-        if not (0 <= i < L.GNX and 0 <= j < L.GNZ):
-            return False
-        x, z = L.GX0 + i + 0.5, L.GZ0 + j + 0.5
-        return L.owned(x, z) and G[j][i] != L.BLOCK
-
-    faces = []   # (x, z, nx, nz, top) centres of exposed 1 m faces, for decoration
-    CH = {}
-    for j in range(L.GNZ):
-        for i in range(L.GNX):
-            if is_cliff(i, j):
-                CH[(i, j)] = L.cliff_h(L.GX0 + i + 0.5, L.GZ0 + j + 0.5)
-    tops = []
-    for (i, j), h in CH.items():
-        x0, z0 = L.GX0 + i, L.GZ0 + j
-        B = P.at(x0 + 0.5, z0 + 0.5)
-        B.faces(B.a('moss'), [(x0, h, z0), (x0, h, z0 + 1), (x0 + 1, h, z0 + 1), (x0 + 1, h, z0)], [[0, 1, 2, 3]])
-        for (di, dj, pa, pb, nx, nz) in ((1, 0, (x0 + 1, z0), (x0 + 1, z0 + 1), 1, 0), (-1, 0, (x0, z0 + 1), (x0, z0), -1, 0),
-                                         (0, 1, (x0 + 1, z0 + 1), (x0, z0 + 1), 0, 1), (0, -1, (x0, z0), (x0 + 1, z0), 0, -1)):
-            ii, jj = i + di, j + dj
-            if open_(ii, jj):
-                lo = 0.0
-            elif (ii, jj) in CH and CH[(ii, jj)] < h:
-                lo = CH[(ii, jj)]
-            else:
-                continue
-            B.faces(B.a('cliff'), [(pa[0], lo, pa[1]), (pb[0], lo, pb[1]), (pb[0], h, pb[1]), (pa[0], h, pa[1])], [[0, 1, 2, 3]])
-            B.faces(B.a('moss'), [(pa[0], h - 0.3, pa[1]), (pb[0], h - 0.3, pb[1]), (pb[0], h, pb[1]), (pa[0], h, pa[1])], [[3, 2, 1, 0]])
-            if lo == 0.0:
-                faces.append(((pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2, nx, nz, h))
-        if L._hash(i, j, 141) > 0.8:
-            tops.append((x0 + 0.5 + (L._hash(i, j, 142) - 0.5) * 0.5, z0 + 0.5 + (L._hash(i, j, 143) - 0.5) * 0.5, h))
-    for (x, z, h) in tops:            # pines on the mesas
-        if not fits(x - 0.45, z - 0.45, x + 0.45, z + 0.45) and not all(L.owned(x + dx, z + dz) for dx in (-0.45, 0.45) for dz in (-0.45, 0.45)):
-            continue
-        if parcel_of(x - 0.45, z - 0.45) != parcel_of(x + 0.45, z + 0.45):
-            continue
-        s = 0.8 + L._hash(int(x * 7), int(z * 7), 144) * 0.9
-        B = P.at(x, z)
-        B.box(x, h + 0.15 * s, z, 0.1 * s, 0.3 * s, 0.1 * s, 'trunk')
-        for qq, ww in enumerate((0.62, 0.44, 0.26)):
-            B.box(x, h + (0.38 + qq * 0.26) * s, z, ww * s, 0.24 * s, ww * s, 'pine')
-
-    # the painted horizon on every edge (behind the cliffs it shows above them)
     for e in L.EDGES:
         ins = 0.03
         x0, z0, x1, z1 = e['x0'] + e['nx'] * ins, e['z0'] + e['nz'] * ins, e['x1'] + e['nx'] * ins, e['z1'] + e['nz'] * ins
         B = P.at((x0 + x1) / 2 + e['nx'] * 0.5, (z0 + z1) / 2 + e['nz'] * 0.5)
         if e['x0'] == e['x1']:
-            u0, u1 = e['z0'] / 48, e['z1'] / 48
+            u0, u1 = e['z0'] / 96, e['z1'] / 96
         else:
-            u0, u1 = e['x0'] / 48, e['x1'] / 48
-        B.quad((x0, 0.0, z0), (x1, 0.0, z1), (x1, T, z1), (x0, T, z0), 'horizon', uv=((u0, 0), (u1, 0), (u1, 1), (u0, 1)))
-
-    # ledges with moss + pines + vines, caves, two little temples
-    rng = np.random.default_rng(17)
-    temples = 0
-    for k, (x, z, nx, nz, ftop) in enumerate(faces):
-        r = rng.random()
-        if r < 0.05 and ftop > 14:
-            w = 1.6 + rng.random() * 2.4
-            dpt = 0.6 + rng.random() * 1.0
-            y = 6 + rng.random() * (ftop - 10)
-            th = 0.4 + rng.random() * 0.6
-            cx, cz = x + nx * dpt / 2, z + nz * dpt / 2
-            sx, sz = (dpt, w) if nx else (w, dpt)
-            if not fits(cx - sx / 2 - 0.05, cz - sz / 2 - 0.05, cx + sx / 2 + 0.05, cz + sz / 2 + 0.05) and not all(
-                    L.owned(px, pz) for px in (cx - sx / 2, cx + sx / 2) for pz in (cz - sz / 2, cz + sz / 2)):
-                continue
-            if parcel_of(cx - sx / 2 + 0.01, cz - sz / 2 + 0.01) != parcel_of(cx + sx / 2 - 0.01, cz + sz / 2 - 0.01):
-                continue
-            B = P.at(cx, cz)
-            B.box(cx, y - th / 2, cz, sx, th, sz, 'rock')
-            B.box(cx, y + 0.04, cz, sx, 0.08, sz, 'moss')
-            big = w > 3.0 and dpt > 1.2 and temples < 3
-            if big:
-                temples += 1
-                for q, (ww, hh) in enumerate(((0.9, 0.45), (0.7, 0.4), (0.5, 0.35))):
-                    yy = y + 0.08 + q * 0.5
-                    B.box(cx, yy + hh / 2 - 0.05, cz, ww * 0.6, hh, ww * 0.6, 'temple' if q % 2 == 0 else 'wood')
-                    B.box(cx, yy + hh - 0.02, cz, ww, 0.06, ww, 'temple')
-                B.box(cx, y + 1.65, cz, 0.06, 0.3, 0.06, 'gold')
-            else:
-                for q in range(int(1 + rng.random() * 3)):
-                    off = (rng.random() - 0.5) * (w - 0.6)
-                    px, pz = (cx + (rng.random() - 0.5) * (dpt - 0.3), cz + off) if nx else (cx + off, cz + (rng.random() - 0.5) * (dpt - 0.3))
-                    s = 0.6 + rng.random() * 0.6
-                    B.box(px, y + 0.15 * s, pz, 0.08 * s, 0.3 * s, 0.08 * s, 'trunk')
-                    for qq, ww in enumerate((0.5, 0.34, 0.2)):
-                        B.box(px, y + (0.34 + qq * 0.22) * s, pz, ww * s, 0.2 * s, ww * s, 'pine')
-            if rng.random() > 0.4:   # a vine hanging under it
-                vl = 1.5 + rng.random() * 5
-                off = (rng.random() - 0.5) * (w - 0.4)
-                vx, vz = (x + nx * 0.06, z + off) if nx else (x + off, z + nz * 0.06)
-                if L.owned(vx, vz):
-                    B.box(vx, y - th - vl / 2, vz, 0.05 if nx else 0.18, vl, 0.18 if nx else 0.05, 'vine')
-        elif r < 0.075 and ftop > 10:
-            y = 3 + rng.random() * (ftop - 7)
-            cw, chh = 0.8 + rng.random() * 1.2, 0.8 + rng.random() * 1.0
-            B = P.at(x + nx * 0.3, z + nz * 0.3)
-            px, pz = x + nx * 0.02, z + nz * 0.02
-            if nx:
-                B.faces(B.a('cave'), [(px, y, z - cw / 2), (px, y, z + cw / 2), (px, y + chh, z + cw / 2), (px, y + chh, z - cw / 2)], [[0, 1, 2, 3]])
-            else:
-                B.faces(B.a('cave'), [(x - cw / 2, y, pz), (x + cw / 2, y, pz), (x + cw / 2, y + chh, pz), (x - cw / 2, y + chh, pz)], [[0, 1, 2, 3]])
-
-    # waterfall pools + a lip of rock where each one pours from
-    for wf in L.WATERFALLS:
-        x, z, nx, nz, top, w = wf['x'], wf['z'], wf['nx'], wf['nz'], wf['top'], wf['w']
-        fx, fz = x + nx * 0.45, z + nz * 0.45       # the rock face
-        B = P.at(fx + nx * 1.0, fz + nz * 1.0)
-        lx, lz = fx + nx * 0.4, fz + nz * 0.4
-        B.box(lx, top + 0.2, lz, 0.8 if nx else w + 0.8, 0.5, w + 0.8 if nx else 0.8, 'rock')
-        B.box(lx, top + 0.48, lz, 0.8 if nx else w + 0.8, 0.08, w + 0.8 if nx else 0.8, 'moss')
-        for q in range(9):
-            a = q / 8
-            px = fx + nx * (0.4 + rng.random() * 1.6) + (0 if nx else (a - 0.5) * (w + 1.2))
-            pz = fz + nz * (0.4 + rng.random() * 1.6) + (0 if nz else (a - 0.5) * (w + 1.2))
-            s = 0.35 + rng.random() * 0.45
-            if L.owned(px, pz):
-                B.box(px, L.WATER_Y + s * 0.25, pz, s, s * 0.5, s, 'foam')
-    P.emit('cliff')
-    finish('cliffs')
+            u0, u1 = e['x0'] / 96, e['x1'] / 96
+        if e['nx'] < 0 or e['nz'] > 0:     # keep the painting the right way round seen from inside
+            u0, u1 = -u0, -u1
+        B.quad((x0, 0.0, z0), (x1, 0.0, z1), (x1, T, z1), (x0, T, z0), 'peaks', uv=((u0, 0), (u1, 0), (u1, 1), (u0, 1)))
+    P.emit('wall')
+    finish('walls')
 
 
-def cloud_blob(B, x, y, z, r, seed, flat=0.55):
-    rng = np.random.default_rng(seed)
-    n = int(5 + r * 2.2)
-    for k in range(n):
-        a = rng.random() * 2 * math.pi
-        d = rng.random() ** 0.7 * r
-        s = (0.7 + rng.random() * 0.7) * (0.6 + r * 0.3) * (1 - 0.35 * d / r)
-        cx, cz = x + math.cos(a) * d, z + math.sin(a) * d
-        cy = y + (rng.random() - 0.3) * r * flat * 0.6
-        B.box(cx, cy, cz, s, s * 0.75, s, 'cloud')
-        B.box(cx, cy - s * 0.4, cz, s * 0.92, s * 0.1, s * 0.92, 'cloudsh')
-
-
-def build_clouds():
-    print('clouds')
-    M = scene()
-    M.add('cloud', '#FFFFFF', rough=1.0, emit='#FFFFFF', strength=0.35)
-    M.add('cloudsh', '#C9D6E6', rough=1.0)
-    M.add('fog', '#EEF5FA', rough=1.0, emit='#E8F2F8', strength=0.55)
-    P = PB(M)
-    for c in L.CLOUDS:
-        B = P.at(c['x'], c['z'])
-        cloud_blob(B, c['x'], c['y'], c['z'], c['r'], c['seed'])
-    # a low fog bank along the horizon walls hides where the sea meets the painting
-    k = 0
-    for e in L.EDGES:
-        if e['kind'] != 'sky':
-            continue
-        ln = abs(e['x1'] - e['x0']) + abs(e['z1'] - e['z0'])
-        u = 0.6
-        while u < ln - 0.6:
-            k += 1
-            s = 1.4 + h1(k, 51) * 1.6
-            bx = e['x0'] + (u if e['z0'] == e['z1'] else 0) + e['nx'] * (0.5 + s / 2 + h1(k, 52) * 0.8)
-            bz = e['z0'] + (u if e['x0'] == e['x1'] else 0) + e['nz'] * (0.5 + s / 2 + h1(k, 52) * 0.8)
-            if fits(bx - s / 2, bz - s / 2, bx + s / 2, bz + s / 2) and L.gh(bx, bz) == 0:
-                B = P.at(bx, bz)
-                B.box(bx, L.WATER_Y + s * 0.18 + h1(k, 53) * 0.5, bz, s, s * 0.45, s, 'fog')
-            u += 1.1 + h1(k, 54) * 0.9
-    P.emit('cloud')
-    finish('clouds')
+def tex_lake(out):
+    """a soft tileable lake surface (bilinear, not pixel art)"""
+    n = 256
+    yy, xx = np.mgrid[0:n, 0:n] / n * 2 * np.pi
+    w = (np.sin(xx * 3 + np.sin(yy * 2) * 0.8) + np.sin(yy * 4 + np.sin(xx * 3) * 0.6) + 0.5 * np.sin((xx + yy) * 7)) / 2.5
+    base = np.array((0.17, 0.52, 0.70))
+    hi_ = np.array((0.55, 0.82, 0.92))
+    t = np.clip((w + 1) / 2, 0, 1) ** 3
+    img = base * (1 - t[..., None] * 0.6) + hi_ * (t[..., None] * 0.6)
+    Image.fromarray((np.clip(img, 0, 1) * 255).astype(np.uint8)).save(out)
+    return out
 
 
 def build_props():
-    """little moving things: windmill blades, sailboats, hot-air balloons, the waterfall / water textures"""
     print('props')
-    tex_water(os.path.join(IMAGES, 'water.png'))
-    tex_waterfall(os.path.join(IMAGES, 'waterfall.png'))
-    # windmill blades: spin about z, centred on the hub
-    M = scene()
-    M.add('sail', '#F4EEDC', rough=0.8)
-    M.add('wood', '#7A5230', rough=0.8)
-    B = Builder(M)
-    B.box(0, 0, 0, 0.12, 0.12, 0.08, 'wood')
-    for k in range(4):
-        a = k * 90
-        ca, sa = math.cos(math.radians(a)), math.sin(math.radians(a))
-        B.box(ca * 0.48, sa * 0.48, 0, 0.9 if k % 2 == 0 else 0.05, 0.05 if k % 2 == 0 else 0.9, 0.03, 'wood')
-        B.box(ca * 0.55 - sa * 0.09, sa * 0.55 + ca * 0.09, 0.01, 0.62 if k % 2 == 0 else 0.16, 0.16 if k % 2 == 0 else 0.62, 0.02, 'sail')
-    B.emit('blades')
-    finish('mill_blades')
-    # sailboat (nose +z, 1.3 m)
-    M = scene()
-    M.add('hull', '#F4F4F4', rough=0.6)
-    M.add('stripe', '#2E6FD0', rough=0.6)
-    M.add('deck', '#B07A44', rough=0.8)
-    M.add('sail', '#FFFFFF', rough=0.7)
-    M.add('flag', '#D8342A', rough=0.7)
-    B = Builder(M)
-    loft(B, [(-0.6, 0.2, 0.14, 0.12), (0.2, 0.26, 0.16, 0.12), (0.62, 0.03, 0.08, 0.16)], 'hull', seg=8, flat=0.7)
-    B.box(0, 0.24, -0.05, 0.4, 0.03, 0.9, 'deck')
-    B.box(0, 0.2, -0.05, 0.47, 0.04, 1.0, 'stripe')
-    B.box(0, 0.85, 0.0, 0.04, 1.25, 0.04, 'deck')
-    B.faces(B.a('sail'), [(0.0, 0.32, -0.5), (0.0, 0.32, 0.0), (0.0, 1.42, 0.0)], [[0, 1, 2], [2, 1, 0]])
-    B.faces(B.a('sail'), [(0.0, 0.36, 0.05), (0.0, 0.36, 0.5), (0.0, 1.3, 0.05)], [[0, 1, 2], [2, 1, 0]])
-    B.box(0, 1.5, -0.08, 0.02, 0.1, 0.16, 'flag')
-    B.emit('boat')
-    finish('boat')
-    # hot-air balloons (3 colours)
-    for n, (c1, c2) in enumerate((('#E8453A', '#FFD84A'), ('#3A8AE8', '#F6F6F6'), ('#2EAA6A', '#F2A23A'))):
-        M = scene()
-        M.add('a', c1, rough=0.7)
-        M.add('b', c2, rough=0.7)
-        M.add('basket', '#8A5A30', rough=0.9)
-        M.add('rope', '#4A3A2A', rough=0.9)
-        M.add('fire', '#FFB347', emit='#FF8A2A', strength=5)
-        B = Builder(M)
-        rows = [(0.35, 0.3), (0.62, 0.28), (0.78, 0.28), (0.82, 0.28), (0.76, 0.28), (0.6, 0.26), (0.36, 0.22)]
-        y = 0.7
-        for q, (r, hh) in enumerate(rows):
-            for k in range(8):
-                a = 2 * math.pi * k / 8
-                B.box(math.cos(a) * r * 0.82, y + hh / 2, math.sin(a) * r * 0.82, r * 0.68, hh, r * 0.68, 'a' if (k + q) % 2 == 0 else 'b', yaw=-math.degrees(a))
-            y += hh
-        B.box(0, 0.15, 0, 0.32, 0.26, 0.32, 'basket')
-        for (sx, sz) in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
-            B.box(sx * 0.15, 0.48, sz * 0.15, 0.02, 0.44, 0.02, 'rope')
-        B.box(0, 0.62, 0, 0.1, 0.12, 0.1, 'fire')
-        B.emit('balloon')
-        finish(f'balloon_{n}')
+    tex_lake(os.path.join(IMAGES, 'water.png'))
 
 
 # ───────────────────────── planes ─────────────────────────
 JETS = [
     # name, body, trim, glow
-    ('Sparrow', '#E8E2D0', '#C8402A', '#FFB347'),
-    ('Falcon', '#B9C3CE', '#2E6FD0', '#FF9A3A'),
-    ('Raptor', '#7D8894', '#E8B030', '#FF8A2A'),
-    ('Phantom', '#2C2A38', '#8A4AF0', '#B07AFF'),
+    ('Sparrow', '#E9ECEF', '#C8402A', '#FFB347'),
+    ('Falcon', '#A9B4BF', '#2E6FD0', '#FF9A3A'),
+    ('Raptor', '#7E8893', '#E8B030', '#FF8A2A'),
+    ('Phantom', '#3A3D46', '#8A4AF0', '#B07AFF'),
     ('Sky God', '#F4EEDC', '#F2C14E', '#FFE07A'),
 ]
 
 
+def sloft(B, secs, m, seg=14):
+    """a smooth body along z: secs = [(z, rx, ry, yc, flat_bottom)]"""
+    vs = []
+    for sec in secs:
+        z, rx, ry, yc = sec[:4]
+        fb = sec[4] if len(sec) > 4 else 1.0
+        for i in range(seg):
+            a = 2 * math.pi * i / seg
+            sy = math.sin(a)
+            vs.append((math.cos(a) * rx, yc + sy * ry * (fb if sy < 0 else 1.0), z))
+    fs = []
+    for k in range(len(secs) - 1):
+        for i in range(seg):
+            a0, a1 = k * seg + i, k * seg + (i + 1) % seg
+            fs.append([a0, a1, a1 + seg, a0 + seg])
+    vs.append((0, secs[0][3], secs[0][0]))
+    vs.append((0, secs[-1][3], secs[-1][0]))
+    c0, c1 = len(vs) - 2, len(vs) - 1
+    last = (len(secs) - 1) * seg
+    for i in range(seg):
+        fs.append([c0, (i + 1) % seg, i])
+        fs.append([c1, last + i, last + (i + 1) % seg])
+    B.faces(B.a(m), vs, fs, smooth=True)
+
+
+def panel(B, pts, y, th, m, dihedral=0.0, mirror=True):
+    """a thin tapered lifting surface from a planform (x, z) polygon, mirrored left/right"""
+    sides = (1, -1) if mirror else (1,)
+    for s in sides:
+        P = [(s * x, z) for x, z in pts]
+        if s < 0:
+            P = P[::-1]
+        n = len(P)
+        top, bot = [], []
+        for (x, z) in P:
+            yy = y + abs(x) * dihedral
+            top.append((x, yy + th / 2, z))
+            bot.append((x, yy - th / 2, z))
+        vs = top + bot
+        fs = [list(range(n)), list(range(2 * n - 1, n - 1, -1))]
+        for i in range(n):
+            j = (i + 1) % n
+            fs.append([j, i, n + i, n + j])
+        B.faces(B.a(m), vs, fs)
+
+
+def vfin(B, z0, z1, zt0, zt1, h, x, m, th=0.035, cant=0.0, y0=0.1):
+    """a vertical (or canted) tail fin, tapered"""
+    pts = [(z1, 0.0), (zt1, h), (zt0, h), (z0, 0.0)]
+    vs = []
+    for k in range(2):
+        for (z, yy) in pts:
+            t = (th / 2 if k else -th / 2) * (1 - yy / h * 0.6)
+            vs.append((x + t + yy * cant, y0 + yy, z))
+    fs = [[0, 1, 2, 3], [7, 6, 5, 4], [0, 4, 5, 1], [1, 5, 6, 2], [2, 6, 7, 3], [3, 7, 4, 0]]
+    B.faces(B.a(m), vs, fs)
+
+
+def nozzle(B, x, y, z, r, ln=0.22):
+    vs, fs = [], []
+    seg = 12
+    for (zz, rr) in ((z + ln, r * 1.05), (z, r * 0.92)):
+        for i in range(seg):
+            a = 2 * math.pi * i / seg
+            vs.append((x + math.cos(a) * rr, y + math.sin(a) * rr, zz))
+    for i in range(seg):
+        fs.append([i, (i + 1) % seg, seg + (i + 1) % seg, seg + i])
+    B.faces(B.a('metal'), vs, fs, smooth=True)
+    flame = [(x + math.cos(2 * math.pi * i / seg) * r * 0.8, y + math.sin(2 * math.pi * i / seg) * r * 0.8, z + 0.02) for i in range(seg)]
+    B.faces(B.a('flame'), flame, [list(range(seg))[::-1]])
+
+
+def canopy(B, z0, z1, w, h, y, m='glass'):
+    secs = []
+    for k in range(7):
+        t = k / 6
+        f = math.sin(math.pi * min(0.999, t)) ** 0.55
+        if t > 0.6:
+            f *= 1 - (t - 0.6) / 0.4 * 0.75
+        secs.append((z0 + (z1 - z0) * t, w * max(0.06, f), h * max(0.06, f), y, 0.05))
+    sloft(B, secs, m, seg=12)
+
+
+def mats_plane(M, body, trim, dark='#2A2E36', glow='#FF8A2A'):
+    M.add('body', body, metal=0.55, rough=0.35)
+    M.add('trim', trim, metal=0.4, rough=0.4)
+    M.add('dark', dark, metal=0.5, rough=0.5)
+    M.add('metal', '#4A4E55', metal=0.9, rough=0.3)
+    M.add('glass', '#1E3A55', metal=0.6, rough=0.05, emit='#2E6A9A', strength=0.25)
+    M.add('flame', '#FFB347', emit=glow, strength=8)
+    M.add('light_r', '#FF3030', emit='#FF2020', strength=4)
+    M.add('light_g', '#30FF60', emit='#20FF50', strength=4)
+
+
 def jet_model(B, tier):
-    if tier == 0:   # propeller plane
-        loft(B, [(-1.0, 0.08, 0.1, 0.0), (-0.4, 0.2, 0.22, 0.02), (0.5, 0.24, 0.26, 0.02), (0.95, 0.2, 0.2, 0.0)], 'body', seg=8)
-        wing(B, -0.05, 0.4, 1.15, 0.0, 0.3, -0.05, 0.06, 'body', dihedral=0.06)
-        wing(B, -1.0, -0.75, 0.5, -1.0, -0.85, 0.05, 0.04, 'trim')
-        fin(B, -1.0, -0.7, -0.98, -0.85, 0.45, 0.0, 'trim')
-        B.box(0, 0.22, 0.2, 0.28, 0.16, 0.45, 'glass')
-        B.cyl(0, -0.05, 1.0, 0.08, 0.1, 'dark', seg=8) if False else B.box(0, 0.02, 1.0, 0.12, 0.12, 0.1, 'dark')
-        B.box(0, 0.02, 1.07, 0.9, 0.07, 0.03, 'dark')   # prop blade (spun as the engine runs)
+    """nose +z, ~2.3 m long, wings at y=0"""
+    if tier == 0:    # light trainer: slim body, straight-ish wing, single tail
+        sloft(B, [(-1.1, 0.06, 0.06, 0.04), (-0.8, 0.13, 0.13, 0.04), (-0.2, 0.17, 0.18, 0.03, 0.8), (0.4, 0.16, 0.17, 0.02, 0.8),
+                  (0.9, 0.1, 0.1, 0.0), (1.2, 0.02, 0.02, -0.02)], 'body')
+        canopy(B, 0.05, 0.75, 0.12, 0.14, 0.12)
+        panel(B, [(0.12, 0.35), (1.0, 0.05), (1.0, -0.12), (0.12, -0.3)], -0.02, 0.05, 'body', dihedral=0.05)
+        panel(B, [(0.06, -0.78), (0.45, -0.95), (0.45, -1.05), (0.06, -1.08)], 0.04, 0.03, 'body')
+        vfin(B, -1.08, -0.7, -1.1, -0.95, 0.45, 0.0, 'trim')
         for s in (-1, 1):
-            B.box(s * 1.08, -0.02, 0.15, 0.1, 0.04, 0.3, 'trim')
+            B.box(s * 1.0, -0.02 + 0.05, -0.03, 0.03, 0.05, 0.35, 'trim')
+        nozzle(B, 0, 0.03, -1.18, 0.06)
+        B.box(1.0, 0.03, 0.17, 0.03, 0.03, 0.03, 'light_g')
+        B.box(-1.0, 0.03, 0.17, 0.03, 0.03, 0.03, 'light_r')
         return
-    L_ = 1.15 if tier < 3 else 1.0
-    if tier == 3:   # flying wing
-        wing(B, -0.9, 0.9, 1.3, -0.95, -0.6, 0.0, 0.12, 'body', root_x=0.0)
-        loft(B, [(-0.8, 0.18, 0.1, 0.02), (0.2, 0.3, 0.16, 0.04), (0.95, 0.06, 0.04, 0.0)], 'body', seg=6)
-        B.box(0, 0.14, 0.3, 0.24, 0.1, 0.4, 'glass')
+    if tier == 1:    # single-engine multirole: blended body, chin intake, bubble canopy
+        sloft(B, [(-1.15, 0.12, 0.12, 0.02), (-0.8, 0.17, 0.16, 0.02), (-0.2, 0.21, 0.17, 0.0, 0.7), (0.4, 0.17, 0.15, 0.02, 0.8),
+                  (0.85, 0.11, 0.1, 0.02), (1.15, 0.03, 0.03, 0.0)], 'body')
+        B.box(0, -0.16, 0.2, 0.2, 0.12, 0.5, 'dark')
+        canopy(B, 0.25, 0.95, 0.11, 0.15, 0.12)
+        panel(B, [(0.18, 0.45), (0.95, -0.3), (0.95, -0.42), (0.18, -0.5)], 0.0, 0.045, 'body')
+        panel(B, [(0.12, 0.6), (0.25, 0.42), (0.22, 0.35), (0.12, 0.35)], 0.02, 0.02, 'body')
+        panel(B, [(0.1, -0.85), (0.55, -1.12), (0.55, -1.2), (0.1, -1.15)], 0.0, 0.03, 'body', dihedral=-0.1)
+        vfin(B, -1.12, -0.62, -1.18, -0.98, 0.62, 0.0, 'body')
+        B.box(0, 0.6, -1.08, 0.04, 0.1, 0.18, 'trim')
         for s in (-1, 1):
-            B.box(s * 0.55, 0.0, -0.45, 0.6, 0.04, 0.06, 'trim')
-            B.box(s * 0.3, 0.02, -0.85, 0.16, 0.08, 0.05, 'flame')
+            B.box(s * 0.94, 0.0, -0.36, 0.03, 0.03, 0.4, 'trim')
+            B.box(s * 0.5, -0.06, 0.0, 0.05, 0.05, 0.35, 'metal')
+            B.box(s * 0.5, -0.11, 0.0, 0.035, 0.035, 0.5, 'trim')
+        nozzle(B, 0, 0.02, -1.3, 0.11)
+        B.box(0.95, 0.0, -0.3, 0.03, 0.03, 0.03, 'light_g')
+        B.box(-0.95, 0.0, -0.3, 0.03, 0.03, 0.03, 'light_r')
         return
-    loft(B, [(-1.05, 0.12, 0.12, 0.0), (-0.5, 0.2, 0.18, 0.0), (0.3, 0.2, 0.2, 0.02), (0.8, 0.12, 0.12, 0.0), (L_, 0.02, 0.02, 0.0)], 'body', seg=8)
-    B.box(0, 0.19, 0.42, 0.22, 0.14, 0.5, 'glass')
-    sweep = 0.55 if tier == 1 else 0.7
-    wing(B, -0.6, 0.35, 1.0 if tier < 4 else 1.15, -0.6 - sweep * 0.2, -0.35, 0.0, 0.06, 'body')
-    wing(B, -1.05, -0.75, 0.5, -1.1, -0.95, 0.02, 0.04, 'body')
-    if tier == 1:
-        fin(B, -1.05, -0.6, -1.08, -0.92, 0.55, 0.0, 'trim')
-    else:
+    if tier == 2:    # twin-engine air superiority: wide body, side intakes, twin tails
+        sloft(B, [(-1.15, 0.26, 0.11, 0.0, 0.6), (-0.6, 0.3, 0.13, 0.0, 0.6), (0.0, 0.26, 0.16, 0.02, 0.7), (0.5, 0.16, 0.15, 0.04, 0.8),
+                  (0.95, 0.1, 0.1, 0.03), (1.25, 0.02, 0.02, 0.0)], 'body')
+        canopy(B, 0.35, 1.0, 0.11, 0.14, 0.16)
         for s in (-1, 1):
-            fin(B, -1.05, -0.65, -1.08, -0.92, 0.5, s * 0.18, 'trim', cant=s * 0.25)
+            B.box(s * 0.26, -0.03, 0.15, 0.13, 0.17, 0.55, 'dark')
+            B.box(s * 0.26, -0.03, 0.43, 0.14, 0.19, 0.03, 'metal')
+        panel(B, [(0.25, 0.25), (1.05, -0.45), (1.05, -0.6), (0.25, -0.62)], 0.02, 0.05, 'body')
+        panel(B, [(0.2, -0.88), (0.7, -1.12), (0.7, -1.22), (0.2, -1.2)], 0.0, 0.035, 'body')
+        for s in (-1, 1):
+            vfin(B, -1.15, -0.65, -1.2, -1.0, 0.55, s * 0.2, 'body')
+            B.box(s * 0.2, 0.68, -1.1, 0.03, 0.08, 0.14, 'trim')
+            nozzle(B, s * 0.13, 0.0, -1.32, 0.1)
+            B.box(s * 0.62, -0.08, -0.2, 0.035, 0.035, 0.5, 'trim')
+        B.box(1.05, 0.02, -0.52, 0.03, 0.03, 0.03, 'light_g')
+        B.box(-1.05, 0.02, -0.52, 0.03, 0.03, 0.03, 'light_r')
+        return
+    if tier == 3:    # stealth: faceted diamond wing, canted tails, hidden nozzles
+        sloft(B, [(-1.15, 0.28, 0.08, 0.0, 0.5), (-0.5, 0.33, 0.12, 0.0, 0.5), (0.2, 0.24, 0.15, 0.02, 0.6), (0.7, 0.14, 0.11, 0.03, 0.8),
+                  (1.25, 0.02, 0.02, 0.0)], 'body', seg=8)
+        canopy(B, 0.35, 1.0, 0.11, 0.13, 0.15)
+        panel(B, [(0.3, 0.35), (1.1, -0.48), (1.1, -0.62), (0.3, -0.7)], 0.02, 0.05, 'body')
+        panel(B, [(0.25, -0.75), (0.75, -1.05), (0.68, -1.25), (0.25, -1.2)], 0.0, 0.035, 'body')
+        for s in (-1, 1):
+            vfin(B, -1.05, -0.62, -1.12, -0.94, 0.5, s * 0.25, 'body', cant=s * 0.45)
+            B.box(s * 0.3, -0.02, 0.2, 0.12, 0.15, 0.4, 'dark')
+            B.box(s * 0.12, 0.0, -1.18, 0.14, 0.05, 0.05, 'flame')
+            B.box(s * 0.75, 0.05, -0.25, 0.4, 0.012, 0.02, 'trim')
+        return
+    # tier 4 — the Sky God: canards + big delta, twin engines, glowing trim
+    sloft(B, [(-1.2, 0.24, 0.12, 0.0, 0.6), (-0.6, 0.28, 0.15, 0.0, 0.6), (0.1, 0.22, 0.17, 0.02, 0.7), (0.6, 0.14, 0.13, 0.04, 0.8),
+              (1.0, 0.08, 0.08, 0.03), (1.35, 0.02, 0.02, 0.0)], 'body')
+    canopy(B, 0.4, 1.05, 0.1, 0.14, 0.16)
+    panel(B, [(0.22, 0.3), (1.2, -0.8), (1.2, -0.95), (0.22, -1.0)], 0.0, 0.05, 'body')
+    panel(B, [(0.12, 0.82), (0.45, 0.62), (0.45, 0.55), (0.12, 0.58)], 0.06, 0.025, 'trim')
     for s in (-1, 1):
-        B.box(s * 0.6, 0.0, -0.15, 0.5, 0.065, 0.08, 'trim')
-        B.box(s * 0.28, -0.08, -0.2, 0.12, 0.1, 0.6, 'dark')   # intakes
-    B.box(0, 0.0, -1.1, 0.16, 0.16, 0.08, 'flame')
-    if tier == 4:
-        B.ring(0, 0.32, -0.2, 0.42, 0.5, 0.04, 'trim', seg=20)
-        for s in (-1, 1):
-            B.box(s * 1.1, 0.0, -0.45, 0.06, 0.25, 0.25, 'trim')
+        vfin(B, -1.15, -0.7, -1.2, -1.02, 0.55, s * 0.22, 'body', cant=s * 0.3)
+        nozzle(B, s * 0.13, 0.0, -1.38, 0.1)
+        B.box(s * 0.7, 0.03, -0.5, 1.0, 0.012, 0.03, 'flame')
+        B.box(s * 1.2, 0.0, -0.88, 0.03, 0.18, 0.15, 'trim')
 
 
 def build_jets():
@@ -990,7 +783,7 @@ def build_jets():
         finish(f'jet_{tier}')
     # enemy fighter
     M = scene()
-    mats_plane(M, '#3A3E46', '#D8342A', glow='#FF5030')
+    mats_plane(M, '#4A4E57', '#B8281E', glow='#FF5030')
     B = Builder(M)
     jet_model(B, 2)
     B.emit('drone')
@@ -999,16 +792,15 @@ def build_jets():
     M = scene()
     mats_plane(M, '#4A3A3A', '#D8342A', glow='#FF5030')
     B = Builder(M)
-    loft(B, [(-3.0, 0.3, 0.35, 0.0), (-1.5, 0.55, 0.6, 0.0), (1.5, 0.55, 0.6, 0.0), (2.6, 0.35, 0.4, 0.0), (3.0, 0.05, 0.05, 0.0)], 'body', seg=10)
-    wing(B, -0.8, 0.8, 3.4, -1.4, -0.6, 0.1, 0.16, 'body', root_x=0.3)
-    wing(B, -3.0, -2.3, 1.3, -3.1, -2.7, 0.3, 0.1, 'body')
-    fin(B, -3.0, -2.0, -3.0, -2.6, 1.3, 0.0, 'trim', th=0.1)
+    sloft(B, [(-3.0, 0.22, 0.28, 0.1), (-2.0, 0.45, 0.5, 0.0), (1.2, 0.5, 0.55, 0.0, 0.8), (2.4, 0.35, 0.38, 0.05), (3.1, 0.05, 0.05, 0.0)], 'body', seg=16)
+    canopy(B, 1.9, 2.8, 0.26, 0.22, 0.38)
+    panel(B, [(0.4, 1.0), (3.4, -1.2), (3.4, -1.55), (0.4, -0.8)], 0.15, 0.14, 'body')
+    panel(B, [(0.15, -2.4), (1.3, -2.9), (1.3, -3.1), (0.15, -3.05)], 0.6, 0.06, 'body')
+    vfin(B, -3.0, -1.9, -3.1, -2.6, 1.4, 0.0, 'trim', th=0.08, y0=0.3)
     for s in (-1, 1):
-        for xx in (1.1, 2.2):
-            B.box(s * xx, -0.15, 0.0, 0.34, 0.34, 1.1, 'dark')
-            B.box(s * xx, -0.15, -0.58, 0.24, 0.24, 0.06, 'flame')
-    B.box(0, 0.45, 1.9, 0.5, 0.3, 0.7, 'glass')
-    B.box(0, 0.62, 0.0, 0.4, 0.06, 4.0, 'trim')
+        for xx in (0.9, 1.6):
+            nozzle(B, s * xx, -0.32, -0.75, 0.16, 1.2)
+    B.box(0, 0.58, 0.0, 0.3, 0.05, 3.6, 'trim')
     B.emit('bomber')
     finish('bomber')
 
@@ -1223,9 +1015,126 @@ def draw_icons():
     d.text((38, 316), 'MISSILE', fill=white, font_size=24)
     im.save(os.path.join(IMAGES, 'howto_lock.png'))
 
+def draw_hud():
+    """avionics HUD art: attitude cards per bank angle, the bezel, the radar scope, gunsights, glass panels"""
+    print('hud')
+    from PIL import ImageFilter
+    HUD = (120, 255, 170, 255)
+    SS = 3
 
-PARTS = {'sea': build_sea, 'islands': build_islands, 'cliffs': build_cliffs, 'clouds': build_clouds, 'props': build_props, 'jets': build_jets, 'fx': build_fx,
-         'planeicons': render_plane_icons, 'icons': draw_icons}
+    def big(n):
+        im = Image.new('RGBA', (n * SS, n * SS), (0, 0, 0, 0))
+        return im, ImageDraw.Draw(im)
+
+    def save(im, n, name):
+        im.resize((n, n), Image.LANCZOS).save(os.path.join(IMAGES, name))
+    # attitude cards: sky over ground, pitch ladder every 10 deg (1.6 px per deg at 420 px), rotated by bank
+    N, K = 420, 1.2
+    for idx, roll in enumerate(range(-80, 81, 5)):
+        im, d = big(N)
+        c = N * SS / 2
+        d.rectangle([0, 0, N * SS, c], fill=(38, 110, 190, 255))
+        d.rectangle([0, c, N * SS, N * SS], fill=(120, 78, 40, 255))
+        for k in range(1, 6):     # sky gradient bands
+            d.rectangle([0, c - k * 40 * SS, N * SS, c - (k - 1) * 40 * SS], fill=(38 + k * 6, 110 + k * 8, 190 + k * 8, 255))
+        d.line([(0, c), (N * SS, c)], fill=(255, 255, 255, 255), width=3 * SS)
+        for p_ in range(-60, 61, 10):
+            if p_ == 0:
+                continue
+            y = c - p_ * K * SS
+            w = (46 if p_ % 20 == 0 else 26) * SS
+            d.line([(c - w, y), (c + w, y)], fill=(255, 255, 255, 230), width=2 * SS)
+            if p_ % 20 == 0:
+                d.text((c + w + 6 * SS, y - 9 * SS), str(abs(p_)), fill=(255, 255, 255, 230), font_size=16 * SS)
+        im = im.rotate(roll, resample=Image.BICUBIC)
+        save(im, N, f'att_{idx}.png')
+    # the bezel over the attitude window (square window 160, round glass): bank scale + the fixed aircraft symbol
+    n = 160
+    im, d = big(n)
+    S_ = n * SS
+    d.rectangle([0, 0, S_, S_], fill=(10, 16, 22, 255))
+    d.ellipse([6 * SS, 6 * SS, S_ - 6 * SS, S_ - 6 * SS], fill=(0, 0, 0, 0))
+    d.ellipse([6 * SS, 6 * SS, S_ - 6 * SS, S_ - 6 * SS], outline=(150, 160, 170, 255), width=3 * SS)
+    cx = S_ / 2
+    for a in (-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60):
+        r0, r1 = S_ / 2 - 8 * SS, S_ / 2 - (18 if a % 30 == 0 else 13) * SS
+        ang = math.radians(a - 90)
+        d.line([(cx + math.cos(ang) * r0, cx + math.sin(ang) * r0), (cx + math.cos(ang) * r1, cx + math.sin(ang) * r1)], fill=(255, 255, 255, 255), width=2 * SS)
+    d.polygon([(cx, 20 * SS), (cx - 7 * SS, 32 * SS), (cx + 7 * SS, 32 * SS)], fill=(255, 210, 80, 255))
+    y = cx
+    d.line([(cx - 52 * SS, y), (cx - 18 * SS, y), (cx - 10 * SS, y + 9 * SS), (cx, y), (cx + 10 * SS, y + 9 * SS), (cx + 18 * SS, y), (cx + 52 * SS, y)],
+           fill=(255, 210, 80, 255), width=4 * SS, joint='curve')
+    d.ellipse([cx - 4 * SS, y - 4 * SS, cx + 4 * SS, y + 4 * SS], fill=(255, 210, 80, 255))
+    save(im, n, 'att_bezel.png')
+    # the radar scope
+    n = 240
+    im, d = big(n)
+    S_ = n * SS
+    c = S_ / 2
+    d.ellipse([2 * SS, 2 * SS, S_ - 2 * SS, S_ - 2 * SS], fill=(4, 22, 14, 215), outline=(90, 200, 140, 255), width=3 * SS)
+    for r in (0.33, 0.66):
+        rr = (S_ / 2 - 4 * SS) * r
+        d.ellipse([c - rr, c - rr, c + rr, c + rr], outline=(60, 150, 100, 200), width=2 * SS)
+    d.line([(c, 6 * SS), (c, S_ - 6 * SS)], fill=(60, 150, 100, 150), width=SS * 2)
+    d.line([(6 * SS, c), (S_ - 6 * SS, c)], fill=(60, 150, 100, 150), width=SS * 2)
+    for k in range(36):
+        ang = math.radians(k * 10)
+        r0, r1 = S_ / 2 - 4 * SS, S_ / 2 - (12 if k % 9 == 0 else 8) * SS
+        d.line([(c + math.cos(ang) * r0, c + math.sin(ang) * r0), (c + math.cos(ang) * r1, c + math.sin(ang) * r1)], fill=(90, 200, 140, 255), width=2 * SS)
+    # the own-ship marker
+    d.polygon([(c, c - 9 * SS), (c - 7 * SS, c + 7 * SS), (c, c + 3 * SS), (c + 7 * SS, c + 7 * SS)], fill=(255, 255, 255, 255))
+    save(im, n, 'radar.png')
+    # radar sweep wedge: 12 frames, the scene flips through them
+    for f in range(12):
+        im, d = big(n)
+        for k in range(40):
+            a0 = -90 + f * 30 - k
+            d.pieslice([4 * SS, 4 * SS, S_ - 4 * SS, S_ - 4 * SS], a0 - 1, a0, fill=(90, 255, 150, int(100 * (1 - k / 40))))
+        save(im, n, f'radar_sweep_{f}.png')
+    # blips
+    for name, col in (('blip_foe', (255, 70, 60, 255)), ('blip_boss', (255, 150, 30, 255)), ('blip_pal', (90, 200, 255, 255)), ('blip_lock', (255, 230, 60, 255))):
+        im, d = big(32)
+        if name == 'blip_lock':
+            d.rectangle([3 * SS, 3 * SS, 29 * SS, 29 * SS], outline=col, width=4 * SS)
+            d.ellipse([10 * SS, 10 * SS, 22 * SS, 22 * SS], fill=col)
+        elif name == 'blip_pal':
+            d.polygon([(16 * SS, 4 * SS), (28 * SS, 28 * SS), (4 * SS, 28 * SS)], fill=col)
+        else:
+            d.rectangle([7 * SS, 7 * SS, 25 * SS, 25 * SS], fill=col)
+        save(im, 32, name + '.png')
+    # gunsight + lock reticle (green HUD lines)
+    im, d = big(128)
+    c = 64 * SS
+    d.ellipse([c - 30 * SS, c - 30 * SS, c + 30 * SS, c + 30 * SS], outline=HUD, width=3 * SS)
+    for (dx, dy) in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        d.line([(c + dx * 36 * SS, c + dy * 36 * SS), (c + dx * 54 * SS, c + dy * 54 * SS)], fill=HUD, width=3 * SS)
+    d.ellipse([c - 3 * SS, c - 3 * SS, c + 3 * SS, c + 3 * SS], fill=HUD)
+    save(im, 128, 'hud_cross.png')
+    im, d = big(128)
+    R = (255, 80, 60, 255)
+    d.ellipse([c - 30 * SS, c - 30 * SS, c + 30 * SS, c + 30 * SS], outline=R, width=4 * SS)
+    d.polygon([(c, c - 46 * SS), (c - 10 * SS, c - 34 * SS), (c + 10 * SS, c - 34 * SS)], fill=R)
+    d.polygon([(c, c + 46 * SS), (c - 10 * SS, c + 34 * SS), (c + 10 * SS, c + 34 * SS)], fill=R)
+    d.polygon([(c - 46 * SS, c), (c - 34 * SS, c - 10 * SS), (c - 34 * SS, c + 10 * SS)], fill=R)
+    d.polygon([(c + 46 * SS, c), (c + 34 * SS, c - 10 * SS), (c + 34 * SS, c + 10 * SS)], fill=R)
+    d.ellipse([c - 4 * SS, c - 4 * SS, c + 4 * SS, c + 4 * SS], fill=R)
+    save(im, 128, 'hud_lock.png')
+    # glass panels / buttons / tracks (cockpit avionics look)
+    def glass(name, n, fill, edge, w=3, r=14):
+        im, d = big(n)
+        d.rounded_rectangle([SS, SS, n * SS - SS, n * SS - SS], r * SS, fill=fill, outline=edge, width=w * SS)
+        d.line([(r * SS, 3 * SS), (n * SS - r * SS, 3 * SS)], fill=(255, 255, 255, 60), width=SS)
+        save(im, n, name)
+    glass('ui_panel.png', 96, (8, 16, 24, 200), (70, 190, 150, 220), 2, 10)
+    glass('ui_modal.png', 128, (6, 12, 20, 235), (90, 210, 170, 255), 3, 14)
+    glass('ui_btn.png', 96, (255, 255, 255, 235), (255, 255, 255, 120), 2, 14)
+    glass('ui_track.png', 64, (0, 0, 0, 170), (60, 150, 110, 200), 2, 6)
+    glass('gold_panel.png', 128, (8, 16, 24, 210), (230, 190, 90, 230), 3, 14)
+
+
+
+PARTS = {'terrain': build_terrain, 'nature': build_nature, 'walls': build_walls, 'props': build_props, 'jets': build_jets, 'fx': build_fx,
+         'planeicons': render_plane_icons, 'icons': draw_icons, 'hud': draw_hud}
 
 if __name__ == '__main__':
     L.write_ts()

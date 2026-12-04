@@ -23,7 +23,7 @@ const D: Record<string, Row> = {
   title: ['WOW SKY ACES', 'WOW SKY ACES', 'WOW スカイエース', 'WOW 스카이 에이스', 'WOW 天空王牌'],
   howtoSub: ['shoot down the AI fighters · upgrade your plane', 'derriba cazas IA · mejora tu avión', 'AI戦闘機を撃墜・機体を強化', 'AI 전투기를 격추하고 · 비행기를 강화하세요', '击落AI战机 · 升级你的飞机'],
   steer: ['STEER', 'DIRIGE', '操縦', '조종', '驾驶'],
-  steerSub: ['WASD or the arrows', 'WASD o las flechas', 'WASD か 矢印', 'WASD 또는 화살표', 'WASD 或 方向键'],
+  steerSub: ['A/D bank · W/S pitch', 'A/D inclinar · W/S cabeceo', 'A/Dバンク・W/Sピッチ', 'A/D 기울기 · W/S 기수', 'A/D 倾斜 · W/S 俯仰'],
   fire: ['AUTO GUNS', 'DISPARO AUTO', '自動射撃', '자동 기관총', '自动射击'],
   fireSub: ['enemy in the sight = fire', 'enemigo en la mira = fuego', '照準に入れば撃つ', '조준원에 들어오면 발사', '敌人进入准星即开火'],
   lock: ['LOCK + MISSILE', 'FIJA + MISIL', 'ロック+ミサイル', '락온 + 미사일', '锁定 + 导弹'],
@@ -60,7 +60,7 @@ const D: Record<string, Row> = {
   resGold: ['+{g} gold', '+{g} oro', '+{g} ゴールド', '+{g} 골드', '+{g} 金币'],
   again: ['FLY AGAIN', 'VOLAR OTRA VEZ', 'もう一度', '다시 이륙', '再次起飞'],
   wingman: ['WINGMAN x1.25 gold', 'COMPAÑERO x1,25 oro', '僚機 x1.25', '윙맨 보너스 x1.25', '僚机 x1.25 金币'],
-  keys: ['E = missile  ·  SPACE = boost', 'E = misil  ·  ESPACIO = turbo', 'E=ミサイル・SPACE=ブースト', 'E = 미사일 · 스페이스 = 부스트', 'E=导弹 · 空格=加速'],
+  keys: ['A/D bank · W/S pitch · E missile · SPACE boost', 'A/D inclinar · W/S cabeceo · E misil · ESPACIO turbo', 'A/Dバンク W/Sピッチ E=ミサイル SPACE=ブースト', 'A/D 기울기 · W/S 기수 · E 미사일 · 스페이스 부스트', 'A/D倾斜 W/S俯仰 E导弹 空格加速'],
   takeoffHint: ['click the jet or press E to take off', 'toca el avión o pulsa E', '機体をクリックかEで発進', '비행기를 클릭하거나 E로 이륙', '点击飞机或按E起飞'],
   close: ['CLOSE', 'CERRAR', '閉じる', '닫기', '关闭'],
   nextPlane: ['next plane at {n} upgrades', 'siguiente avión: {n} mejoras', '次の機体まで 強化{n}', '다음 비행기: 강화 {n}회', '下一架：升级 {n} 次']
