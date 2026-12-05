@@ -3,7 +3,7 @@ export const API_URL = 'https://wow-survivors-api.onrender.com'
 /** the WOW Nightswarm castle (main scene), for the portal home */
 export const CASTLE = { x: -106, y: 76 }
 
-export const BB = { swords: 21, minFloorSec: 0.3, minBuildingSec: 5 }
+export const BB = { swords: 21, minFloorSec: 0.1, minBuildingSec: 5 }
 const sig = (v: number) => {
   const p = Math.pow(10, Math.max(0, Math.floor(Math.log10(v)) - 2))
   return Math.round(v / p) * p
@@ -25,7 +25,7 @@ export function swordStats(k: number) {
   return {
     power: Math.pow(1.6, k),
     reach: 1.8 + 0.06 * k,
-    cooldown: Math.max(0.16, 0.38 - 0.008 * k)
+    cooldown: Math.max(0.08, 0.15 - 0.0035 * k)
   }
 }
 export const JUMP = 7.5          // metres, for everyone

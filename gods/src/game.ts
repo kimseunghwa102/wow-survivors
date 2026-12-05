@@ -3,7 +3,7 @@
 // If it lands you lose a heart. Smash it completely for a bonus; the next one is tougher and faster.
 import {
   engine, Entity, Transform, GltfContainer, Tween, EasingFunction, inputSystem, InputAction, PointerEventType, AvatarAttach,
-  AvatarAnchorPointType, AvatarLocomotionSettings, executeTask, MeshRenderer, Material, MaterialTransparencyMode, PlayerIdentityData,
+  AvatarAnchorPointType, AvatarLocomotionSettings, executeTask, MainCamera, VirtualCamera, MeshRenderer, Material, MaterialTransparencyMode, PlayerIdentityData,
   TextShape
 } from '@dcl/sdk/ecs'
 import { Vector3, Quaternion, Color4 } from '@dcl/sdk/math'
@@ -312,8 +312,14 @@ function underBuilding(p: Vector3) {
 
 let cool = 0
 /** swing the sword: hits the bottom floor if it is within reach above your head */
+let queued = false
 export function slash() {
-  if (!G.playing || cool > 0) return
+  if (!G.playing) return
+  if (cool > 0) {
+    queued = true                           // a press during the swing is not lost: it fires the moment the blade is back
+    return
+  }
+  queued = false
   cool = S.cooldown
   const p = playerPos()
   const head = p.y + 1.8
@@ -358,6 +364,60 @@ function tryGuard() {
   for (let k = 0; k < 3; k++) puffDust(V(p.x + rnd(-1, 1), p.y + 2.2, p.z + rnd(-1, 1)), 2.2, 0.8)
 }
 
+// ───────────────────────── the game camera ─────────────────────────
+// while playing: a low camera a few metres behind you (away from the arena centre), looking up past you at the
+// falling building, so you always see both your avatar and the floor you have to hit
+let camE: Entity
+let lookE: Entity
+let camDir = { x: 0, z: -1 }
+const cam = { x: 0, y: 0, z: 0, lx: 0, ly: 0, lz: 0 }
+function gameCam(on: boolean) {
+  if (on) {
+    const p = playerPos()
+    placeCam(p, 1)
+    MainCamera.createOrReplace(engine.CameraEntity, { virtualCameraEntity: camE })
+  } else MainCamera.createOrReplace(engine.CameraEntity, {})
+}
+function placeCam(p: Vector3, k: number) {
+  const dx = p.x - ARENA.x
+  const dz = p.z - ARENA.z
+  const d = Math.hypot(dx, dz)
+  if (d > 1.5) {
+    // turn slowly towards the direction from the centre to the player
+    const nx = dx / d
+    const nz = dz / d
+    camDir.x += (nx - camDir.x) * Math.min(1, k * 0.6)
+    camDir.z += (nz - camDir.z) * Math.min(1, k * 0.6)
+    const m = Math.hypot(camDir.x, camDir.z) || 1
+    camDir = { x: camDir.x / m, z: camDir.z / m }
+  }
+  const back = 7.5
+  let tx = p.x + camDir.x * back
+  let tz = p.z + camDir.z * back
+  const r = Math.hypot(tx - ARENA.x, tz - ARENA.z)
+  if (r > 18) {
+    tx = ARENA.x + ((tx - ARENA.x) / r) * 18
+    tz = ARENA.z + ((tz - ARENA.z) / r) * 18
+  }
+  const ty = p.y + 2.6
+  // look at a point above the player, raised towards the building's bottom floor
+  const fy = B.alive ? clamp(B.bottom, p.y + 2.5, p.y + 9) : p.y + 3
+  const lx = p.x * 0.7 + ARENA.x * 0.3
+  const lz = p.z * 0.7 + ARENA.z * 0.3
+  const a = Math.min(1, k)
+  cam.x += (tx - cam.x) * a
+  cam.y += (ty - cam.y) * a
+  cam.z += (tz - cam.z) * a
+  cam.lx += (lx - cam.lx) * a
+  cam.ly += (fy - cam.ly) * a
+  cam.lz += (lz - cam.lz) * a
+  Transform.getMutable(camE).position = V(cam.x, cam.y, cam.z)
+  Transform.getMutable(lookE).position = V(cam.lx, cam.ly, cam.lz)
+}
+function followCam(p: Vector3, dt: number) {
+  if (G.playing) placeCam(p, dt * 5)
+}
+
 // ───────────────────────── the round ─────────────────────────
 export function startGame() {
   if (G.playing || G.langOpen || G.rulesOpen) return
@@ -374,6 +434,7 @@ export function startGame() {
   G.guards = G.maxGuards
   pending.floors = pending.buildings = 0
   spawnBuilding(1)
+  gameCam(true)
   banner(t('incoming'), 2)
   play('s_wave')
   flushAt = Date.now()
@@ -397,6 +458,7 @@ function landed() {
 }
 function gameOver() {
   G.playing = false
+  gameCam(false)
   play('s_down')
   banner(t('over'), 3)
   G.results = { stage: G.stage, floors: G.runFloors, gold: G.earned, score: G.score }
@@ -473,6 +535,7 @@ function step(dt: number) {
   }
   if (G.bannerT > 0) G.bannerT -= dt
   cool = Math.max(0, cool - dt)
+  if (queued && cool <= 0) slash()
   guardCool = Math.max(0, guardCool - dt)
   const p = playerPos()
   G.inRing = Math.hypot(p.x - ARENA.x, p.z - ARENA.z) < LAYOUT.arenaR
@@ -484,6 +547,8 @@ function step(dt: number) {
       if (G.playing) slash()
       else startGame()
     }
+    // left click / tap slashes too while playing
+    if (G.playing && inputSystem.isTriggered(InputAction.IA_POINTER, PointerEventType.PET_DOWN)) slash()
   }
   const fKey = inputSystem.isPressed(InputAction.IA_SECONDARY)
   if (fKey) G.guarding = true
@@ -512,6 +577,7 @@ function step(dt: number) {
     marker()
   }
   hints(p)
+  followCam(p, dt)
   // a guard comes back every 15 s
   regen += dt
   if (regen > 15) {
@@ -544,6 +610,9 @@ async function connect() {
 }
 
 export function setupGame() {
+  camE = ent(undefined, V(ARENA.x, 4, ARENA.z - 18))
+  lookE = ent(undefined, V(ARENA.x, 4, ARENA.z))
+  VirtualCamera.create(camE, { lookAtEntity: lookE, defaultTransition: { transitionMode: VirtualCamera.Transition.Time(0.7) } })
   B.root = ent(undefined, V(ARENA.x, 30, ARENA.z))
   debris = new Pool(null, 54)
   dust = new Pool('models/dust.glb', 30)

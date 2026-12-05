@@ -23,7 +23,7 @@ async function main() {
   assert(!(await reward(db, A, { floors: 3, stage: 1 }, now)).ok, 'no reward before start')
   await start(db, A, now)
   const r1 = await reward(db, A, { floors: 999, buildings: 50, stage: 40 }, now + 3000)
-  assert(r1.floors === Math.floor(3 / 0.3) + 1, `floors capped by time (${r1.floors})`)
+  assert(r1.floors === Math.floor(3 / 0.1) + 1, `floors capped by time (${r1.floors})`)
   assert(r1.buildings === 1 && r1.stage === 2, `buildings capped (${r1.buildings}), stage climbs one per building (${r1.stage})`)
   assert(r1.gold === r1.floors * floorGold(1) + buildingGold(1), `gold ${r1.gold}`)
   const r2 = await reward(db, A, { floors: 5, buildings: 1, stage: 3 }, now + 9000)

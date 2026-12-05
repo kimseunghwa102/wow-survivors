@@ -7,7 +7,7 @@ import type { Sql } from './db'
 /** Must match gods/src/defs.ts BB */
 export const BB = {
   swords: 21,                 // 0 = the starter bokken (free), 1..20 for sale
-  minFloorSec: 0.3,           // at most one floor per this many seconds
+  minFloorSec: 0.1,           // at most one floor per this many seconds
   minBuildingSec: 5,          // at most one building per this many seconds
   maxStage: 300
 }
