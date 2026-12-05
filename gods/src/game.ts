@@ -314,6 +314,27 @@ function floatText(p: Vector3, s: string) {
 // ───────────────────────── the player ─────────────────────────
 let swordModel: Entity
 let swordTier = -1
+let swingT = 0
+function swingSword() {
+  if (!swordModel) return
+  swingT = 0.22
+  Tween.createOrReplace(swordModel, {
+    mode: Tween.Mode.Rotate({ start: Quaternion.fromEulerDegrees(-95, 0, -25), end: Quaternion.fromEulerDegrees(75, 0, 20) }),
+    duration: 130,
+    easingFunction: EasingFunction.EF_EASEOUTQUAD
+  })
+}
+function swingBack(dt: number) {
+  if (swingT <= 0) return
+  swingT -= dt
+  if (swingT <= 0 && swordModel) {
+    Tween.createOrReplace(swordModel, {
+      mode: Tween.Mode.Rotate({ start: Quaternion.fromEulerDegrees(75, 0, 20), end: Quaternion.Identity() }),
+      duration: 160,
+      easingFunction: EasingFunction.EF_EASEOUTQUAD
+    })
+  }
+}
 function setSword(tier: number) {
   if (tier === swordTier) return
   swordTier = tier
@@ -350,6 +371,7 @@ export function slash() {
   }
   queued = false
   cool = S.cooldown
+  swingSword()
   const p = playerPos()
   const head = p.y + 1.8
   slashFx(V(p.x, head + 0.6, p.z))
@@ -554,6 +576,7 @@ export function buySword(k: number) {
 
 // ───────────────────────── the loop ─────────────────────────
 function step(dt: number) {
+  swingBack(dt)
   duelStep(dt)
   guide(dt)
   for (let i = timers.length - 1; i >= 0; i--) {
@@ -694,6 +717,7 @@ function playersNear() {
 function duelStrike() {
   if (G.playing || duelCool > 0 || G.langOpen || G.rulesOpen || G.shopOpen) return
   duelCool = Math.max(0.25, S.cooldown * 2)
+  swingSword()
   const p = playerPos()
   slashFx(V(p.x, p.y + 1.3, p.z))
   play('s_slash', rnd(0.9, 1.1))

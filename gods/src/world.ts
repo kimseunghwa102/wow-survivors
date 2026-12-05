@@ -43,9 +43,9 @@ export function refreshTexts() {
 export function buildWorld() {
   SkyboxTime.createOrReplace(engine.RootEntity, { fixedTime: 43200 })
   const plaza = ent(undefined, V(0, 0, 0))
-  GltfContainer.create(plaza, { src: 'models/plaza.glb', visibleMeshesCollisionMask: PHYS, invisibleMeshesCollisionMask: PHYS })
+  GltfContainer.create(plaza, { src: 'models/plaza.glb', visibleMeshesCollisionMask: 0, invisibleMeshesCollisionMask: PHYS })
   const castle = ent(undefined, V(0, 0, 0))
-  GltfContainer.create(castle, { src: 'models/castle.glb', visibleMeshesCollisionMask: PHYS, invisibleMeshesCollisionMask: PHYS })
+  GltfContainer.create(castle, { src: 'models/castle.glb', visibleMeshesCollisionMask: 0, invisibleMeshesCollisionMask: PHYS })
   petals()
   const walls = ent(undefined, V(0, 0, 0))
   GltfContainer.create(walls, { src: 'models/walls.glb', visibleMeshesCollisionMask: PHYS, invisibleMeshesCollisionMask: 0 })
@@ -92,8 +92,9 @@ function petals() {
 
 // two torii wormholes: walk into one and you step out of the other (same scene: no loading)
 const WORMS = [
-  { x: 42, z: -18, look: { x: LAYOUT.spawn[0], z: LAYOUT.spawn[1] }, s: 1.0, label: 'wormShops', model: 'worm_a' },
-  { x: 11.5, z: 42, look: { x: 11.5, z: 30 }, s: 1.0, label: 'wormArena', model: 'worm_b' }
+  { x: 42, z: -18, look: { x: LAYOUT.spawn[0], z: LAYOUT.spawn[1] }, s: 1.0, label: 'wormShops', model: 'worm_a', r: 1.2, out: 2.8, pond: false },
+  // the village end stands in the pond: wade into the water and you are through
+  { x: 46, z: 60, look: { x: 30, z: 55.6 }, s: 1.0, label: 'wormArena', model: 'worm_b', r: 4.4, out: 6.4, pond: true }
 ]
 function wormholes() {
   const gates = WORMS.map((w) => {
@@ -103,9 +104,15 @@ function wormholes() {
     const gate = ent(`models/${w.model}.glb`, V(w.x, 0, w.z), yawQ(yaw + 180), V(w.s, w.s, w.s))
     const swirl = ent('models/worm_swirl.glb', V(0, 1.95, -0.04), Quaternion.Identity(), V(1, 1, 1), gate)
     Tween.setRotateContinuous(swirl, Quaternion.fromEulerDegrees(0, 0, -1), 70)
+    if (w.pond) {
+      // the pond itself turns into a slow whirlpool
+      const flat = ent(undefined, V(w.x, 0.13, w.z), Quaternion.fromEulerDegrees(90, 0, 0), V(3.75, 2.57, 1))
+      const pool = ent('models/worm_swirl.glb', V(0, 0, 0), Quaternion.Identity(), V(1, 1, 1), flat)
+      Tween.setRotateContinuous(pool, Quaternion.fromEulerDegrees(0, 0, 1), 40)
+    }
     const lbl = w.label
     langTexts.push({ e: text(V(w.x, 4.4, w.z), '', 1.0, '#E8C8FF', { billboard: true, outline: '#14001E' }), fn: () => t(lbl as any) })
-    return { x: w.x, z: w.z, fx, fz, s: w.s }
+    return { x: w.x, z: w.z, fx, fz, s: w.s, r: w.r, out: w.out }
   })
   let cool = 0
   engine.addSystem((dt) => {
@@ -116,9 +123,9 @@ function wormholes() {
     const p = tr.position
     for (let i = 0; i < gates.length; i++) {
       const g = gates[i]
-      if (p.y < 4 && Math.hypot(p.x - g.x, p.z - g.z) < 1.0 * g.s + 0.2) {
+      if (p.y < 2.5 && Math.hypot(p.x - g.x, p.z - g.z) < g.r) {
         const o = gates[1 - i]
-        const out = V(o.x + o.fx * 2.8, 0.3, o.z + o.fz * 2.8)
+        const out = V(o.x + o.fx * o.out, 0.3, o.z + o.fz * o.out)
         cool = 1.5
         void movePlayerTo({ newRelativePosition: out, cameraTarget: V(o.x + o.fx * 12, 1.6, o.z + o.fz * 12) })
         break

@@ -65,12 +65,12 @@ const D: Record<string, Row> = {
   keys: ['SPACE jump · E slash · F guard', 'ESPACIO saltar · E cortar · F bloquear', 'SPACE ジャンプ・E 斬る・F 防御', '스페이스 점프 · E 베기 · F 막기', '空格 跳 · E 斩 · F 挡'],
   startHint: ['stand in the ring, then START', 'ponte en el círculo y EMPEZAR', '円の中でスタート', '원 안에 서서 시작', '站进圆圈再开始'],
   close: ['CLOSE', 'CERRAR', '閉じる', '닫기', '关闭'],
-  shop: ['SWORD SHOP', 'TIENDA DE ESPADAS', '刀剣屋', '칼 상점', '刀剑商店'],
+  shop: ['WEAPON SHOP', 'TIENDA DE ARMAS', '武器屋', '무기 상점', '武器商店'],
   buy: ['BUY', 'COMPRAR', '購入', '구매', '购买'],
   owned: ['OWNED', 'TUYA', '所持', '보유', '已拥有'],
   equipped: ['IN HAND', 'EN MANO', '装備中', '장착 중', '装备中'],
   locked: ['buy the one before first', 'compra la anterior primero', '前の刀を先に', '앞의 칼부터 사세요', '先买前一把'],
-  newSword: ['NEW SWORD!', '¡NUEVA ESPADA!', '新しい刀！', '새 칼 획득!', '新剑到手！'],
+  newSword: ['NEW WEAPON!', '¡NUEVA ARMA!', '新しい武器！', '새 무기 획득!', '新武器到手！'],
   dmg: ['power', 'poder', '威力', '파워', '威力'],
   shopSub: ['better swords break tougher buildings · gold grows with the stage', 'mejores espadas rompen edificios más duros · el oro crece con la fase', '強い刀ほど硬いビルを壊せる・ステージが上がるほど金も増える', '좋은 칼일수록 단단한 건물을 부숴요 · 스테이지가 오를수록 골드도 늘어요', '剑越好越能拆硬楼 · 关卡越高金币越多'],
   hGoRing: ['GO UNDER THE BUILDING ↓  (into the red ring)', 'PONTE DEBAJO DEL EDIFICIO ↓  (círculo rojo)', 'ビルの下へ ↓  (赤い円の中)', '건물 밑으로 가요 ↓  (빨간 원 안)', '到楼下去 ↓（红圈里）'],
@@ -82,9 +82,29 @@ const D: Record<string, Row> = {
   you: ['YOU', 'TÚ', 'あなた', '나', '你'],
   score: ['SCORE', 'PUNTOS', 'スコア', '점수', '分数']
 }
-export const SWORD_NAMES = ['Bokken', 'Iron Blade', 'Steel Katana', 'Bronze Sabre', 'Twin Edge', 'Moon Katana', 'Jade Blade', 'Greatsword',
-  'Storm Edge', 'Crimson Fang', 'Frost Brand', 'Flame Blade', 'Thunder Cleaver', 'Shadow Katana', 'Dragon Fang', 'Star Piercer', 'Void Edge',
-  'Sun Blade', 'Heaven Splitter', 'Eternal Katana', 'Legend of WOW']
+export const SWORD_NAMES: Row[] = [
+  ['Bokken', 'Bokken', '木刀', '목검', '木刀'],
+  ['Frying Pan', 'Sartén', 'フライパン', '프라이팬', '平底锅'],
+  ['Giant Fork', 'Tenedor Gigante', '巨大フォーク', '거대 포크', '巨型叉子'],
+  ['Baseball Bat', 'Bate de Béisbol', '野球バット', '야구 방망이', '棒球棒'],
+  ['Frozen Tuna', 'Atún Congelado', '冷凍マグロ', '냉동 참치', '冷冻金枪鱼'],
+  ['Steel Katana', 'Katana de Acero', '鋼の刀', '강철 카타나', '钢之武士刀'],
+  ['Spiked Club', 'Garrote con Púas', 'トゲこん棒', '가시 몽둥이', '狼牙棒'],
+  ['Squeaky Hammer', 'Martillo de Juguete', 'ピコピコハンマー', '뿅망치', '玩具锤'],
+  ['Sledgehammer', 'Mazo', '大ハンマー', '해머', '大锤'],
+  ['Giant Lollipop', 'Piruleta Gigante', '巨大キャンディ', '거대 막대사탕', '巨型棒棒糖'],
+  ['Frost Brand', 'Marca de Escarcha', '氷結の剣', '서리의 검', '霜之剑'],
+  ['Sword of Fire', 'Espada de Fuego', '炎の剣', '불의 검', '火焰之剑'],
+  ['Giant Green Fist', 'Puño Verde Gigante', '緑の巨人の拳', '초록 거인 주먹', '绿巨拳'],
+  ['Spiked Mace', 'Maza con Púas', 'トゲ鉄球', '가시 철퇴', '刺锤'],
+  ['Shadow Katana', 'Katana Sombría', '影の刀', '그림자 카타나', '暗影武士刀'],
+  ['Plasma Blade', 'Hoja de Plasma', 'プラズマブレード', '플라즈마 블레이드', '等离子刃'],
+  ['Thunder Hammer', 'Martillo del Trueno', '雷神の槌', '천둥 망치', '雷霆之锤'],
+  ['Dragon Fang', 'Colmillo de Dragón', '竜の牙', '용의 송곳니', '龙牙'],
+  ['Golden Scythe', 'Guadaña Dorada', '黄金の大鎌', '황금 낫', '黄金镰刀'],
+  ['Heaven Splitter', 'Partecielos', '天割り', '하늘 가르개', '裂天'],
+  ['Legend of WOW', 'Leyenda de WOW', 'WOWの伝説', 'WOW의 전설', 'WOW传说']
+]
 export const BUILDING_NAMES: Row[] = [
   ['Pagoda', 'Pagoda', '五重塔', '오층탑', '五重塔'],
   ['Apartment', 'Apartamentos', 'マンション', '아파트', '公寓'],

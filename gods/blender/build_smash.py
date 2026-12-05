@@ -587,29 +587,137 @@ def build_debris():
         finish(f'debris_{m}')
 
 
-SWORDS = [  # name, blade colour, glow (None = steel), length, width, curve, guard colour, style
+SWORDS = [  # name, main colour, glow (None = none), length, width, curve, second colour, style
     ('Bokken', '#B8915A', None, 0.95, 0.05, 0.05, '#3A2418', 'wood'),
-    ('Iron Blade', '#9AA1A8', None, 1.0, 0.055, 0.0, '#4A4E55', 'straight'),
+    ('Frying Pan', '#2A2A30', None, 0.8, 0.0, 0.0, '#45454E', 'pan'),
+    ('Giant Fork', '#C8CED6', None, 1.1, 0.0, 0.0, '#3A3A40', 'fork'),
+    ('Baseball Bat', '#C89A60', None, 1.0, 0.0, 0.0, '#2A2A30', 'bat'),
+    ('Frozen Tuna', '#5A7A9A', None, 0.95, 0.0, 0.0, '#C8D8E8', 'fish'),
     ('Steel Katana', '#D8DDE2', None, 1.05, 0.045, 0.08, '#D4A63A', 'katana'),
-    ('Bronze Sabre', '#C88A4A', None, 1.0, 0.06, 0.12, '#7A4A20', 'sabre'),
-    ('Twin Edge', '#C9D2DC', None, 1.1, 0.08, 0.0, '#2E6FD0', 'double'),
-    ('Moon Katana', '#E8F0FF', '#9FC8FF', 1.1, 0.045, 0.1, '#C8D8F0', 'katana'),
-    ('Jade Blade', '#5FD08A', '#2FAA6A', 1.1, 0.07, 0.0, '#D4A63A', 'leaf'),
-    ('Greatsword', '#9AA3AC', None, 1.35, 0.12, 0.0, '#4A4E55', 'great'),
-    ('Storm Edge', '#B8E4FF', '#58C8FF', 1.2, 0.07, 0.04, '#2A3A5A', 'serrated'),
-    ('Crimson Fang', '#E8403A', '#FF3A2A', 1.2, 0.065, 0.1, '#1E1E22', 'sabre'),
+    ('Spiked Club', '#7A5030', None, 1.0, 0.0, 0.0, '#B8BCC4', 'club'),
+    ('Squeaky Hammer', '#E8302A', None, 0.9, 0.0, 0.0, '#FFD020', 'toyhammer'),
+    ('Sledgehammer', '#4A4E55', None, 1.15, 0.0, 0.0, '#8A6A40', 'sledge'),
+    ('Giant Lollipop', '#FF6AB0', '#FF4A9A', 1.0, 0.0, 0.0, '#FFFFFF', 'lollipop'),
     ('Frost Brand', '#D8F4FF', '#9FE8FF', 1.25, 0.08, 0.0, '#E8F4FF', 'crystal'),
-    ('Flame Blade', '#FF7A2A', '#FF5A10', 1.25, 0.075, 0.03, '#2A1E1E', 'flame'),
-    ('Thunder Cleaver', '#FFE860', '#FFD820', 1.3, 0.13, 0.0, '#3A3A4A', 'great'),
+    ('Sword of Fire', '#FF7A2A', '#FF5A10', 1.3, 0.08, 0.03, '#2A1E1E', 'flame'),
+    ('Giant Green Fist', '#4CB040', None, 0.0, 0.0, 0.0, '#2E7A2A', 'fist'),
+    ('Spiked Mace', '#6A6E76', None, 1.05, 0.0, 0.0, '#3A2418', 'mace'),
     ('Shadow Katana', '#3A2A5A', '#8A4AF0', 1.3, 0.05, 0.1, '#1A1A22', 'katana'),
+    ('Plasma Blade', '#BFF8FF', '#30E0FF', 1.2, 0.0, 0.0, '#2A2E36', 'plasma'),
+    ('Thunder Hammer', '#7A8AA8', '#58C8FF', 1.0, 0.0, 0.0, '#3A2A1A', 'thunder'),
     ('Dragon Fang', '#E8C060', '#FF9A2A', 1.35, 0.09, 0.12, '#8A2A20', 'serrated'),
-    ('Star Piercer', '#F0F4FF', '#C8D8FF', 1.45, 0.05, 0.0, '#D4A63A', 'rapier'),
-    ('Void Edge', '#1E1030', '#C04AFF', 1.4, 0.09, 0.04, '#5A2A8A', 'crystal'),
-    ('Sun Blade', '#FFE07A', '#FFC040', 1.45, 0.1, 0.0, '#F4EEDC', 'flame'),
+    ('Golden Scythe', '#FFD84A', '#FFB020', 1.6, 0.0, 0.0, '#3A2418', 'scythe'),
     ('Heaven Splitter', '#E8FFF8', '#7CFFD8', 1.55, 0.14, 0.0, '#D4A63A', 'great'),
-    ('Eternal Katana', '#FFF4D8', '#FFD870', 1.5, 0.06, 0.12, '#F2C14E', 'katana'),
     ('Legend of WOW', '#FFD84A', '#FFB020', 1.65, 0.12, 0.05, '#FFFFFF', 'legend'),
 ]
+
+
+def disc_z(B, cx, cy, cz, r, th, m, seg=20, r_in=0.0):
+    """a flat disc (or ring) facing +-z"""
+    vs, fs = [], []
+    for i in range(seg):
+        a = 2 * math.pi * i / seg
+        for z in (cz - th / 2, cz + th / 2):
+            vs.append((cx + math.cos(a) * r, cy + math.sin(a) * r, z))
+    for i in range(seg):
+        j = (i + 1) % seg
+        fs.append([i * 2, j * 2, j * 2 + 1, i * 2 + 1])
+    fs.append([i * 2 for i in range(seg)])
+    fs.append([i * 2 + 1 for i in range(seg)][::-1])
+    B.faces(B.a(m), vs, fs)
+
+
+def weapon_model(B, k):
+    """every weapon is held at the origin and points along +y"""
+    name, col, glow, ln, wd, curve, c2, style = SWORDS[k]
+    if style == 'pan':
+        B.cyl(0, -0.15, 0, 0.026, 0.5, 'wrap', seg=8)
+        limb(B, (0, 0.33, 0), (0, 0.4, 0), 0.03, 0.05, 'blade', 8)
+        disc_z(B, 0, 0.62, 0, 0.23, 0.05, 'blade', 24)
+        disc_z(B, 0, 0.62, 0.028, 0.2, 0.01, 'guard', 24)
+    elif style == 'fork':
+        B.cyl(0, -0.2, 0, 0.03, 0.75, 'wrap', seg=8)
+        B.box(0, 0.62, 0, 0.26, 0.1, 0.04, 'blade')
+        for i in range(4):
+            x = -0.105 + i * 0.07
+            B.box(x, 0.86, 0, 0.03, 0.42, 0.03, 'blade')
+            B.box(x, 1.08, 0, 0.018, 0.06, 0.018, 'blade')
+    elif style == 'bat':
+        B.cyl(0, -0.15, 0, 0.026, 0.25, 'guard', seg=8)
+        B.cyl(0, 0.1, 0, 0.028, 0.85, 'blade', seg=10, r_top=0.065)
+        B.sphere(0, 0.95, 0, 0.065, 'blade', lon=10, lat=5)
+    elif style == 'fish':
+        for sx in (-1, 1):
+            limb(B, (0, 0.02, 0), (sx * 0.12, -0.12, 0), 0.03, 0.005, 'blade', 4)
+        B.cyl(0, -0.02, 0, 0.025, 0.12, 'blade', seg=8)
+        B.sphere(0, 0.5, 0, 0.11, 'blade', lon=12, lat=8, ry=0.42, rz=0.075)
+        B.sphere(0, 0.55, 0.06, 0.07, 'guard', lon=10, lat=6, ry=0.3, rz=0.03)
+        for sx in (-1, 1):
+            B.sphere(sx * 0.07, 0.82, 0.03, 0.022, 'dark', lon=6, lat=4)
+        B.box(0, 0.5, -0.09, 0.012, 0.16, 0.08, 'blade')
+    elif style == 'club':
+        B.cyl(0, -0.15, 0, 0.03, 1.05, 'blade', seg=10, r_top=0.09)
+        r2 = np.random.default_rng(k)
+        for i in range(14):
+            yy = 0.45 + r2.random() * 0.45
+            a = r2.random() * 2 * math.pi
+            rr = 0.04 + 0.05 * (yy - 0.45) / 0.45
+            B.octa(math.cos(a) * (rr + 0.02), yy, math.sin(a) * (rr + 0.02), 0.025, 0.06, 'guard')
+    elif style == 'toyhammer':
+        B.cyl(0, -0.15, 0, 0.03, 0.85, 'guard', seg=8)
+        B.box(0, 0.78, 0, 0.42, 0.24, 0.24, 'blade')
+        for sx in (-1, 1):
+            B.box(sx * 0.23, 0.78, 0, 0.05, 0.27, 0.27, 'guard')
+    elif style == 'sledge':
+        B.cyl(0, -0.2, 0, 0.028, 1.15, 'guard', seg=8)
+        B.box(0, 0.92, 0, 0.42, 0.17, 0.17, 'blade')
+        B.box(0, 0.92, 0, 0.12, 0.2, 0.2, 'dark')
+    elif style == 'lollipop':
+        B.cyl(0, -0.15, 0, 0.018, 0.8, 'guard', seg=8)
+        for i, rr in enumerate((0.26, 0.2, 0.14, 0.08)):
+            disc_z(B, 0, 0.88, 0.0, rr, 0.06 + i * 0.004, 'blade' if i % 2 == 0 else 'guard', 24)
+    elif style == 'fist':
+        # a huge green fist around your hand: palm, four knuckles, a thumb, a torn purple cuff
+        B.box(0, 0.02, 0.02, 0.32, 0.3, 0.3, 'blade')
+        for i in range(4):
+            B.box(-0.12 + i * 0.08, 0.2, 0.06, 0.075, 0.12, 0.2, 'blade')
+            B.box(-0.12 + i * 0.08, 0.27, 0.06, 0.06, 0.03, 0.16, 'guard')
+        B.box(0.17, 0.06, 0.1, 0.09, 0.18, 0.1, 'blade')
+        B.cyl(0, -0.3, 0.02, 0.15, 0.2, 'cuff', seg=10, r_top=0.17)
+    elif style == 'mace':
+        B.cyl(0, -0.2, 0, 0.028, 0.95, 'guard', seg=8)
+        B.sphere(0, 0.88, 0, 0.13, 'blade', lon=12, lat=8)
+        for i in range(10):
+            a = 2 * math.pi * i / 10
+            for yy in (0.82, 0.94):
+                B.octa(math.cos(a + yy * 3) * 0.14, yy, math.sin(a + yy * 3) * 0.14, 0.03, 0.08, 'blade')
+        B.octa(0, 1.03, 0, 0.03, 0.12, 'blade')
+    elif style == 'plasma':
+        B.cyl(0, -0.2, 0, 0.032, 0.36, 'guard', seg=10)
+        B.cyl(0, 0.14, 0, 0.038, 0.04, 'dark', seg=10)
+        B.cyl(0, 0.18, 0, 0.026, ln, 'blade', seg=10)
+        B.sphere(0, 0.18 + ln, 0, 0.026, 'blade', lon=8, lat=4)
+    elif style == 'thunder':
+        B.cyl(0, -0.2, 0, 0.03, 0.8, 'guard', seg=8)
+        B.box(0, 0.72, 0, 0.36, 0.26, 0.24, 'blade')
+        B.box(0, 0.72, 0.125, 0.12, 0.12, 0.02, 'glowgem')
+        B.box(0, 0.72, -0.125, 0.12, 0.12, 0.02, 'glowgem')
+    elif style == 'scythe':
+        B.cyl(0, -0.25, 0, 0.026, ln, 'guard', seg=8)
+        n = 10
+        for i in range(n):
+            t0, t1 = i / n, (i + 1) / n
+            a0, a1 = t0 * 2.2, t1 * 2.2
+            p0 = (math.sin(a0) * 0.55, ln - 0.3 + math.cos(a0) * 0.18 - 0.18, 0)
+            p1 = (math.sin(a1) * 0.55, ln - 0.3 + math.cos(a1) * 0.18 - 0.18, 0)
+            limb(B, p0, p1, 0.06 * (1 - t0 * 0.8), 0.06 * (1 - t1 * 0.8), 'blade', 4)
+    else:
+        sword_model(B, k)
+        if style == 'flame':
+            r2 = np.random.default_rng(11)
+            for i in range(7):
+                yy = 0.3 + i * (ln * 0.13)
+                B.octa((r2.random() - 0.5) * 0.06, yy, 0, 0.04, 0.16, 'fire')
 
 
 def sword_model(B, k):
@@ -679,8 +787,16 @@ def build_swords():
         M.add('guard', guard, metal=0.8, rough=0.35)
         M.add('wrap', '#2A1E3A' if k else '#6A4A2A', rough=0.85)
         M.add('glowgem', '#FFF4C0', emit='#FFD040', strength=8)
+        M.add('dark', '#1E1E22', rough=0.6)
+        M.add('cuff', '#5A2A8A', rough=0.8)
+        M.add('fire', '#FFB040', emit='#FF6A10', strength=8, alpha=0.85)
+        if style in ('pan', 'fork', 'bat', 'fish', 'club', 'toyhammer', 'sledge', 'lollipop', 'fist', 'mace', 'plasma', 'thunder', 'scythe'):
+            M.m['blade'].node_tree.nodes['Principled BSDF'].inputs['Metallic'].default_value = 0.7 if style in ('pan', 'fork', 'sledge', 'mace', 'thunder', 'scythe') else 0.0
+            M.m['blade'].node_tree.nodes['Principled BSDF'].inputs['Roughness'].default_value = 0.35 if style in ('pan', 'fork', 'mace', 'thunder', 'scythe', 'plasma', 'lollipop') else 0.7
+            M.m['guard'].node_tree.nodes['Principled BSDF'].inputs['Metallic'].default_value = 0.1
+            M.m['guard'].node_tree.nodes['Principled BSDF'].inputs['Roughness'].default_value = 0.6
         B = Builder(M)
-        sword_model(B, k)
+        weapon_model(B, k)
         B.emit('sword')
         finish(f'sword_{k}')
 
@@ -810,6 +926,7 @@ def worm_textures():
     out = {}
     for name, src in (('worm_view_a', '/tmp/dest_street.png'), ('worm_view_b', '/tmp/dest_arena.png')):
         im = np.asarray(Image.open(src).convert('RGB')).astype(float) / 255.0
+        im = np.clip(im ** 0.75 * 1.12, 0, 1)            # brighter: the portal glows
         h, w = im.shape[:2]
         yy, xx = np.mgrid[0:h, 0:w]
         d = np.hypot((xx - w / 2) / (w / 2), (yy - h / 2) / (h / 2))
@@ -1054,6 +1171,7 @@ def sakura(B, x, z, s, rng):
     lean = rng.random() * 2 * math.pi
     h = 2.3 * s
     top = (x + math.cos(lean) * 0.35 * s, h, z + math.sin(lean) * 0.35 * s)
+    B.collider(x - 0.28 * s, 0, z - 0.28 * s, x + 0.28 * s, h, z + 0.28 * s)       # only the trunk blocks you
     limb(B, (x, -0.05, z), (x + math.cos(lean) * 0.15 * s, h * 0.5, z + math.sin(lean) * 0.15 * s), 0.3 * s, 0.22 * s, 'bark', 7)
     limb(B, (x + math.cos(lean) * 0.15 * s, h * 0.5, z + math.sin(lean) * 0.15 * s), top, 0.22 * s, 0.17 * s, 'bark', 7)
     tips = []
@@ -1080,6 +1198,7 @@ def sakura(B, x, z, s, rng):
 
 
 def lantern(B, x, z):
+    B.collider(x - 0.35, 0, z - 0.35, x + 0.35, 2.0, z + 0.35)
     B.box(x, 0.1, z, 0.7, 0.2, 0.7, 'stone')
     B.cyl(x, 0.2, z, 0.14, 0.9, 'stone', seg=8)
     B.box(x, 1.15, z, 0.6, 0.12, 0.6, 'stone')
@@ -1135,6 +1254,7 @@ def build_plaza():
     for (cx, cz) in L.CELLS:
         B = P.at(cx * 16 + 8, cz * 16 + 8)
         m = 'grass' if cz >= 3 else 'pave'
+        B.collider(cx * 16, -0.4, cz * 16, cx * 16 + 16, 0.0, cz * 16 + 16)
         B.quad((cx * 16, 0.0, cz * 16), (cx * 16, 0.0, cz * 16 + 16), (cx * 16 + 16, 0.0, cz * 16 + 16), (cx * 16 + 16, 0.0, cz * 16), m)
         if cz >= 3:   # gravel paths in the garden
             for k in range(16):
@@ -1165,6 +1285,7 @@ def build_plaza():
     B = P.at(gx, gz)
     for sx in (-1, 1):
         B.cyl(gx + sx * 2.6, 0, gz, 0.28, 5.6, 'red', seg=12)
+        B.collider(gx + sx * 2.6 - 0.36, 0, gz - 0.36, gx + sx * 2.6 + 0.36, 5.6, gz + 0.36)
         B.cyl(gx + sx * 2.6, 0, gz, 0.36, 0.5, 'dark', seg=12)
     B.box(gx, 4.6, gz, 6.4, 0.32, 0.4, 'red')
     B.box(gx, 5.7, gz, 7.6, 0.36, 0.55, 'dark')
@@ -1174,6 +1295,8 @@ def build_plaza():
     sx_, sz_ = L.SHRINE
     B = P.at(sx_, sz_)
     B.box2(sx_ - 4, 0, sz_ - 3, sx_ + 4, 0.6, sz_ + 3, 'stone')
+    B.collider(sx_ - 4, 0, sz_ - 3, sx_ + 4, 0.6, sz_ + 3)
+    B.collider(sx_ - 3.3, 0.6, sz_ - 2.5, sx_ + 3.3, 4.6, sz_ + 2.5)
     B.box2(sx_ - 3, 0.6, sz_ - 2.2, sx_ + 3, 3.4, sz_ + 2.2, 'wood')
     for q in (-1, 1):
         for r in (-1, 1):
@@ -1243,8 +1366,37 @@ def lbox(B, F, u, y, v, su, sy, sv, m):
     B.box2(min(a[0], b[0]), min(a[1], b[1]), min(a[2], b[2]), max(a[0], b[0]), max(a[1], b[1]), max(a[2], b[2]), m)
 
 
+def lcol(B, F, u0, u1, y0, y1, v0, v1):
+    """an invisible collider box given in a row's frame"""
+    a, b = F(u0, y0, v0), F(u1, y1, v1)
+    B.box2(min(a[0], b[0]), min(a[1], b[1]), min(a[2], b[2]), max(a[0], b[0]), max(a[1], b[1]), max(a[2], b[2]), None, collide=True)
+
+
+COL_FLIP = True    # Builder's DCL->Blender conversion mirrors x, so DCL-outward windings must be reversed
+
+
+def colfaces(B, verts, faces):
+    """invisible collider faces of a closed solid, each wound to face outwards (so a ray / a body knows in from out)"""
+    V = np.array(verts, float)
+    c = V.mean(0)
+    out = []
+    for f in faces:
+        p = V[f]
+        n = np.zeros(3)
+        for i in range(len(f)):
+            a, b = p[i], p[(i + 1) % len(f)]
+            n += np.cross(a, b)
+        fc = p.mean(0)
+        g = list(f) if np.dot(n, fc - c) > 0 else list(f)[::-1]
+        out.append(g[::-1] if COL_FLIP else g)
+    B.faces(B.col, verts, out)
+
+
 def lquad(B, F, pts, m):
     B.faces(B.a(m), [F(*p) for p in pts], [[0, 1, 2, 3], [3, 2, 1, 0]])
+
+
+CASTLE_BEHIND = [False]
 
 
 def machiya(B, F, u0, w, d, floors, rng):
@@ -1308,6 +1460,13 @@ def machiya(B, F, u0, w, d, floors, rng):
     lbox(B, F, uc, y + 1.75, rid, w + 0.3, 0.2, 0.3, 'rooftile')
     for (uu,) in ((u0 + 0.06,), (u0 + w - 0.06,)):
         B.faces(B.a(plaster), [F(uu, y, 0.3), F(uu, y, d - 0.3), F(uu, y + 1.6, rid)], [[0, 1, 2], [2, 1, 0]])
+    # colliders: the body as one box, the roof as the street-side slope + a flat top reaching back to the castle
+    # wall (no trench behind the house, no V where you could get wedged)
+    back = d + (1.85 if CASTLE_BEHIND[0] else 0.2)
+    lcol(B, F, u0, u0 + w, 0, y, 0.2, back)
+    pts = [(u0 - 0.1, y, -0.8), (u0 + w + 0.1, y, -0.8), (u0 + w + 0.1, y + 1.75, rid), (u0 - 0.1, y + 1.75, rid),
+           (u0 + w + 0.1, y + 1.75, back), (u0 - 0.1, y + 1.75, back), (u0 + w + 0.1, y, back), (u0 - 0.1, y, back)]
+    colfaces(B, [F(*p) for p in pts], [[0, 1, 2, 3], [3, 2, 4, 5], [5, 4, 6, 7], [0, 3, 5, 7], [1, 6, 4, 2], [0, 7, 6, 1]])
 
 
 def build_town(M, P):
@@ -1337,6 +1496,8 @@ def build_town(M, P):
             if any(hx0 < t[2] and hx1 > t[0] and hz0 < t[3] and hz1 > t[1] for t in L.TOWERS):
                 u += w
                 continue
+            bk = F(u + w / 2, 0, depth + 1.0)
+            CASTLE_BEHIND[0] = L.edge_dist(bk[0], bk[2]) < 1.6
             if w >= 3.0:
                 machiya(B, F, u + 0.05, w - 0.1, depth, 2 if rng.random() > 0.25 else 3, rng)
             u += w
@@ -1355,6 +1516,7 @@ def build_town(M, P):
     for i, (x, z) in enumerate(L.POLES):
         B = P.at(x, z)
         B.cyl(x, 0, z, 0.16, 8.5, 'poleC', seg=8, r_top=0.12)
+        B.collider(x - 0.18, 0, z - 0.18, x + 0.18, 8.5, z + 0.18)
         B.box(x, 7.6, z, 1.6, 0.1, 0.12, 'poleC') if x < 16 else B.box(x, 7.6, z, 0.12, 0.1, 1.6, 'poleC')
         B.cyl(x + (0.35 if x < 16 else 0), 6.6, z + (0 if x < 16 else 0.35), 0.22, 0.6, 'poleC', seg=8)
         B.box(x, 3.6, z, 0.18, 0.16, 0.18, 'lampG')
@@ -1386,11 +1548,13 @@ def build_town(M, P):
         B = P.at(x, z)
         face = -1 if x < 16 else 1
         B.box(x, 0.9, z, 0.75, 1.8, 0.7, 'vend')
+        B.collider(x - 0.4, 0, z - 0.37, x + 0.4, 1.85, z + 0.37)
         B.box(x - 0.36 * (1 if x < 16 else 0), 1.15, z + (0 if x < 16 else -0.36), 0.03 if x < 16 else 0.6, 0.9, 0.6 if x < 16 else 0.03, 'vendGlow')
         B.box(x, 1.75, z, 0.78, 0.12, 0.72, 'vendR' if z > 10 else 'vendB')
-    for (x, z) in ((13.5, 20.0), (13.5, 40.0)):
+    for (x, z) in ((12.9, 20.0), (12.9, 40.0)):
         B = P.at(x, z)
         B.box(x, 0.42, z, 0.45, 0.06, 1.6, 'woodL')
+        B.collider(x - 0.23, 0, z - 0.8, x + 0.23, 0.45, z + 0.8)
         for q in (-0.65, 0.65):
             B.box(x, 0.2, z + q, 0.4, 0.4, 0.08, 'woodD')
 
@@ -1546,6 +1710,22 @@ def castle_wall(P, e, D, _H):
                     B.faces(B.a('slit'), [W(sv - 0.24, H + 1.1, hi + 0.03), W(sv + 0.24, H + 1.1, hi + 0.03), W(sv, H + 1.54, hi + 0.03)], [[0, 1, 2], [2, 1, 0]])
             sv += 2.0
             k += 1
+        # colliders: plain boxes only (no slopes, no V-shaped gaps): stepped stone foot, storeys, a flat ledge at every
+        # eave, the walkway, the dobei and its roof as one block
+        def cb(ya, yb, na, nb):
+            p0, p1 = W(s0, ya, na), W(s1, yb, nb)
+            B.box2(min(p0[0], p1[0]), ya, min(p0[2], p1[2]), max(p0[0], p1[0]), yb, max(p0[2], p1[2]), None, collide=True)
+        cb(0, 4, 0.12, 1.58)
+        cb(4, 8, 0.12, 1.08)
+        cb(8, SB, 0.12, 0.8)
+        if H > SB:
+            cb(SB, H - 0.3, 0.12, TOP)
+        y = SB
+        while y < H - 0.01:
+            cb(y - 0.5, y - 0.15, TOP - 0.05, EAVE)
+            y += 6.0
+        cb(H - 0.3, H, 0.12, WALK)
+        cb(H, H + 2.8, 0.12, 0.45)
         ry = H + 2.75
         q((s0, ry, 0.25), (s1, ry, 0.25), (s1, H + 2.25, 1.05), (s0, H + 2.25, 1.05), 'rooftile')
         q((s0, ry, 0.25), (s1, ry, 0.25), (s1, H + 2.4, 0.02), (s0, H + 2.4, 0.02), 'rooftile')
@@ -1580,6 +1760,14 @@ def yagura(B, x0, z0, x1, z1, H):
         hip_roof(B, cx, cz, y - 0.5, hw - 0.15, w / 2, 0.55, 'rooftile')
         y += 6.0
     B.box(cx, H + 0.15, cz, w + 0.2, 0.3, w + 0.2, 'stone')
+    # colliders: the keep as one box, a flat ledge all round at every eave, the turret as a box
+    B.box2(x0 + 0.15, 0, z0 + 0.15, x1 - 0.15, base, z1 - 0.15, None, collide=True)
+    B.box2(cx - w / 2, base, cz - w / 2, cx + w / 2, H + 0.3, cz + w / 2, None, collide=True)
+    yy = base
+    while yy < H - 0.01:
+        B.box2(x0 + 0.15, yy - 0.5, z0 + 0.15, x1 - 0.15, yy - 0.15, z1 - 0.15, None, collide=True)
+        yy += 6.0
+    B.box2(cx - (hw - 0.9), H + 0.3, cz - (hw - 0.9), cx + (hw - 0.9), H + 0.3 + 9.0, cz + (hw - 0.9), None, collide=True)
     y = H + 0.3
     f1 = hw - 0.9
     B.box(cx, y + 1.6, cz, f1 * 2, 3.2, f1 * 2, 'dobei')

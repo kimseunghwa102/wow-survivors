@@ -96,7 +96,7 @@ function Lobby() {
       <UiEntity uiTransform={{ width: 540, flexDirection: 'row', alignItems: 'center', padding: 10 }} uiBackground={FRAME}>
         <Icon src={`images/icon_sword_${k}.png`} s={88} mr={12} />
         <UiEntity uiTransform={{ flexDirection: 'column', flexGrow: 1 }}>
-          <Label value={`<b>${SWORD_NAMES[k]}</b>   ${t('dmg')} ${fmt(swordStats(k).power * 10)}`} fontSize={20} color={WHITE} uiTransform={{ height: 26 }} textAlign="middle-left" />
+          <Label value={`<b>${pick(SWORD_NAMES[k])}</b>   ${t('dmg')} ${fmt(swordStats(k).power * 10)}`} fontSize={20} color={WHITE} uiTransform={{ height: 26 }} textAlign="middle-left" />
           {next > 0 ? (
             <UiEntity uiTransform={{ flexDirection: 'row', alignItems: 'center' }}>
               <Bar frac={G.bank / swordPrice(next)} color={GOLD} h={12} w={190} />
@@ -127,7 +127,7 @@ function Shop() {
     cards.push(
       <UiEntity key={`s${k}`} uiTransform={{ width: 160, height: 150, margin: 4, flexDirection: 'column', alignItems: 'center', padding: 4 }} uiBackground={nine(nextOne ? 'images/gold_panel.png' : 'images/ui_panel.png', 0.3)}>
         <UiEntity uiTransform={{ width: 64, height: 64 }} uiBackground={{ ...IMG(`images/icon_sword_${k}.png`), color: owned || nextOne ? WHITE : C('#FFFFFF', 0.35) }} />
-        <Label value={`<b>${k}. ${SWORD_NAMES[k]}</b>`} fontSize={12} color={owned ? GREEN : WHITE} uiTransform={{ height: 16 }} />
+        <Label value={`<b>${k}. ${pick(SWORD_NAMES[k])}</b>`} fontSize={12} color={owned ? GREEN : WHITE} uiTransform={{ height: 16 }} />
         <Label value={`${t('dmg')} ${fmt(swordStats(k).power * 10)}`} fontSize={11} color={DIM} uiTransform={{ height: 14 }} />
         {owned ? (
           <Label value={`<b>${k === G.sword ? t('equipped') : t('owned')}</b>`} fontSize={14} color={GREEN} uiTransform={{ height: 30 }} />
