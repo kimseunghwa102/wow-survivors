@@ -1,12 +1,12 @@
 // WOW BUILDING BREAKER (-29,130): buildings fall, players smash them floor by floor. Gold (the shared WOW Nightswarm
-// bank) scales with the stage; it buys 20 swords from 100,000 to 100,000,000 gold. Every claim is checked against
+// bank) scales with the stage; it buys 24 weapons from 100,000 to 100,000,000 gold. Every claim is checked against
 // the time played and the stage reached in this run.
 import type { Express, Request, Response } from 'express'
 import type { Sql } from './db'
 
 /** Must match gods/src/defs.ts BB */
 export const BB = {
-  swords: 21,                 // 0 = the starter bokken (free), 1..20 for sale
+  swords: 25,                 // 0 = the starter bokken (free), 1..24 for sale
   minFloorSec: 0.1,           // at most one floor per this many seconds
   minBuildingSec: 5,          // at most one building per this many seconds
   maxStage: 300
@@ -16,7 +16,7 @@ const sig = (v: number) => {
   return Math.round(v / p) * p
 }
 /** 100,000 → 100,000,000 in 20 steps (×1.438 each), rounded to 3 significant figures */
-export const swordPrice = (k: number) => (k <= 0 ? 0 : k >= 20 ? 100_000_000 : sig(100_000 * Math.pow(1000, (k - 1) / 19)))
+export const swordPrice = (k: number) => (k <= 0 ? 0 : k >= 24 ? 100_000_000 : sig(100_000 * Math.pow(1000, (k - 1) / 23)))
 export const floorGold = (stage: number) => Math.round(250 * Math.pow(1.17, Math.max(0, stage - 1)))
 export const buildingGold = (stage: number) => floorGold(stage) * 8
 

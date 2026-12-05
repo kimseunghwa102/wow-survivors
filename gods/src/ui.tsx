@@ -125,8 +125,8 @@ function Shop() {
     const price = swordPrice(k)
     const can = nextOne && G.bank >= price && !G.busy
     cards.push(
-      <UiEntity key={`s${k}`} uiTransform={{ width: 160, height: 150, margin: 4, flexDirection: 'column', alignItems: 'center', padding: 4 }} uiBackground={nine(nextOne ? 'images/gold_panel.png' : 'images/ui_panel.png', 0.3)}>
-        <UiEntity uiTransform={{ width: 64, height: 64 }} uiBackground={{ ...IMG(`images/icon_sword_${k}.png`), color: owned || nextOne ? WHITE : C('#FFFFFF', 0.35) }} />
+      <UiEntity key={`s${k}`} uiTransform={{ width: 138, height: 128, margin: 3, flexDirection: 'column', alignItems: 'center', padding: 4 }} uiBackground={nine(nextOne ? 'images/gold_panel.png' : 'images/ui_panel.png', 0.3)}>
+        <UiEntity uiTransform={{ width: 54, height: 54 }} uiBackground={{ ...IMG(`images/icon_sword_${k}.png`), color: owned || nextOne ? WHITE : C('#FFFFFF', 0.35) }} />
         <Label value={`<b>${k}. ${pick(SWORD_NAMES[k])}</b>`} fontSize={12} color={owned ? GREEN : WHITE} uiTransform={{ height: 16 }} />
         <Label value={`${t('dmg')} ${fmt(swordStats(k).power * 10)}`} fontSize={11} color={DIM} uiTransform={{ height: 14 }} />
         {owned ? (

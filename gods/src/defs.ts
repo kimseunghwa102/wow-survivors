@@ -3,13 +3,13 @@ export const API_URL = 'https://wow-survivors-api.onrender.com'
 /** the WOW Nightswarm castle (main scene), for the portal home */
 export const CASTLE = { x: -106, y: 76 }
 
-export const BB = { swords: 21, minFloorSec: 0.1, minBuildingSec: 5 }
+export const BB = { swords: 25, minFloorSec: 0.1, minBuildingSec: 5 }
 const sig = (v: number) => {
   const p = Math.pow(10, Math.max(0, Math.floor(Math.log10(v)) - 2))
   return Math.round(v / p) * p
 }
 /** 100,000 → 100,000,000 gold in 20 steps */
-export const swordPrice = (k: number) => (k <= 0 ? 0 : k >= 20 ? 100_000_000 : sig(100_000 * Math.pow(1000, (k - 1) / 19)))
+export const swordPrice = (k: number) => (k <= 0 ? 0 : k >= 24 ? 100_000_000 : sig(100_000 * Math.pow(1000, (k - 1) / 23)))
 export const floorGold = (stage: number) => Math.round(250 * Math.pow(1.17, Math.max(0, stage - 1)))
 export const buildingGold = (stage: number) => floorGold(stage) * 8
 /** floor toughness grows with the stage at the same rate as the gold */

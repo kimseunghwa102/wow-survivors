@@ -590,6 +590,7 @@ def build_debris():
 SWORDS = [  # name, main colour, glow (None = none), length, width, curve, second colour, style
     ('Bokken', '#B8915A', None, 0.95, 0.05, 0.05, '#3A2418', 'wood'),
     ('Frying Pan', '#2A2A30', None, 0.8, 0.0, 0.0, '#45454E', 'pan'),
+    ('Poop on a Stick', '#7A4A22', None, 0.9, 0.0, 0.0, '#5A3418', 'poop'),
     ('Giant Fork', '#C8CED6', None, 1.1, 0.0, 0.0, '#3A3A40', 'fork'),
     ('Baseball Bat', '#C89A60', None, 1.0, 0.0, 0.0, '#2A2A30', 'bat'),
     ('Frozen Tuna', '#5A7A9A', None, 0.95, 0.0, 0.0, '#C8D8E8', 'fish'),
@@ -604,11 +605,14 @@ SWORDS = [  # name, main colour, glow (None = none), length, width, curve, secon
     ('Spiked Mace', '#6A6E76', None, 1.05, 0.0, 0.0, '#3A2418', 'mace'),
     ('Shadow Katana', '#3A2A5A', '#8A4AF0', 1.3, 0.05, 0.1, '#1A1A22', 'katana'),
     ('Plasma Blade', '#BFF8FF', '#30E0FF', 1.2, 0.0, 0.0, '#2A2E36', 'plasma'),
+    ('Lightning Bolt', '#F4FBFF', '#7FD8FF', 1.5, 0.0, 0.0, '#2A3A5A', 'bolt'),
     ('Thunder Hammer', '#7A8AA8', '#58C8FF', 1.0, 0.0, 0.0, '#3A2A1A', 'thunder'),
+    ('25 m Pencil', '#FFC820', None, 25.0, 0.0, 0.0, '#F2A6B4', 'pencil'),
     ('Dragon Fang', '#E8C060', '#FF9A2A', 1.35, 0.09, 0.12, '#8A2A20', 'serrated'),
     ('Golden Scythe', '#FFD84A', '#FFB020', 1.6, 0.0, 0.0, '#3A2418', 'scythe'),
     ('Heaven Splitter', '#E8FFF8', '#7CFFD8', 1.55, 0.14, 0.0, '#D4A63A', 'great'),
     ('Legend of WOW', '#FFD84A', '#FFB020', 1.65, 0.12, 0.05, '#FFFFFF', 'legend'),
+    ('Blazing Dragon Tail', '#7A0E0A', None, 2.4, 0.0, 0.0, '#FFC030', 'dragontail'),
 ]
 
 
@@ -711,6 +715,64 @@ def weapon_model(B, k):
             p0 = (math.sin(a0) * 0.55, ln - 0.3 + math.cos(a0) * 0.18 - 0.18, 0)
             p1 = (math.sin(a1) * 0.55, ln - 0.3 + math.cos(a1) * 0.18 - 0.18, 0)
             limb(B, p0, p1, 0.06 * (1 - t0 * 0.8), 0.06 * (1 - t1 * 0.8), 'blade', 4)
+    elif style == 'poop':
+        B.cyl(0, -0.15, 0, 0.02, 0.6, 'guard', seg=8)
+        for i, (rr, yy) in enumerate(((0.2, 0.52), (0.15, 0.66), (0.1, 0.78))):
+            B.sphere(0, yy, 0, rr, 'blade', lon=14, lat=7, ry=rr * 0.55)
+        B.octa(0, 0.9, 0, 0.05, 0.08, 'blade')
+        for sx in (-1, 1):
+            B.sphere(sx * 0.06, 0.66, 0.13, 0.035, 'white', lon=8, lat=5)
+            B.sphere(sx * 0.06, 0.665, 0.16, 0.016, 'dark', lon=6, lat=4)
+        B.box(0, 0.6, 0.18, 0.08, 0.015, 0.01, 'dark')
+    elif style == 'bolt':
+        B.cyl(0, -0.2, 0, 0.03, 0.34, 'guard', seg=8)
+        pts = [(0, 0.12), (0.14, 0.42), (-0.06, 0.52), (0.16, 0.86), (-0.04, 0.98), (0.2, 1.42)]
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+            limb(B, (x0, y0, 0), (x1, y1, 0), 0.05, 0.045, 'blade', 5)
+            limb(B, (x0, y0, 0), (x1, y1, 0), 0.085, 0.075, 'aura', 6)
+    elif style == 'pencil':
+        # held at the eraser end: eraser, metal band, a long hexagonal yellow body, the sharpened wood and the graphite tip
+        L0 = ln
+        B.cyl(0, -0.35, 0, 0.16, 0.35, 'guard', seg=6)
+        B.cyl(0, 0.0, 0, 0.17, 0.3, 'band', seg=12)
+        B.cyl(0, 0.3, 0, 0.18, L0 - 1.6, 'blade', seg=6)
+        for i in range(6):
+            a = 2 * math.pi * (i + 0.5) / 6
+            B.box(math.cos(a) * 0.155, 0.3 + (L0 - 1.6) / 2, math.sin(a) * 0.155, 0.02, L0 - 1.6, 0.02, 'blade2', yaw=-math.degrees(a))
+        B.cyl(0, L0 - 1.3, 0, 0.18, 1.0, 'wood', seg=6, r_top=0.045)
+        B.cyl(0, L0 - 0.3, 0, 0.045, 0.3, 'dark', seg=6, r_top=0.0)
+    elif style == 'dragontail':
+        # a long scaled tail curling up and back, a row of golden spikes, a blazing tip of fire
+        r2 = np.random.default_rng(24)
+        n = 16
+        pts = []
+        for i in range(n + 1):
+            t = i / n
+            a = t * 1.9
+            pts.append((math.sin(a * 0.6) * 0.18, 0.1 + math.sin(a) * 1.3 + t * 0.5, -0.5 * (1 - math.cos(a)) * 0.8))
+        for i in range(n):
+            t0, t1 = i / n, (i + 1) / n
+            r0, r1 = 0.16 * (1 - t0 * 0.8), 0.16 * (1 - t1 * 0.8)
+            limb(B, pts[i], pts[i + 1], r0, r1, 'blade' if i % 2 == 0 else 'blade2', 8)
+            # belly plates and spikes
+            px, py, pz = pts[i]
+            B.octa(px, py + 0.02, pz - r0 - 0.03, 0.06, 0.17 * (1 - t0 * 0.5), 'guard')
+            for sx in (-1, 1):
+                B.octa(px + sx * (r0 + 0.02), py, pz - r0 * 0.3, 0.03, 0.08 * (1 - t0 * 0.5), 'guard')
+        B.cyl(0, -0.25, 0, 0.07, 0.35, 'wrap', seg=8)
+        tx, ty, tz = pts[-1]
+        B.octa(tx, ty + 0.12, tz, 0.08, 0.22, 'guard')
+        for i in range(12):
+            a = 2 * math.pi * i / 12
+            rr = 0.06 + r2.random() * 0.12
+            B.octa(tx + math.cos(a) * rr, ty + 0.1 + r2.random() * 0.25, tz + math.sin(a) * rr, 0.05, 0.18 + r2.random() * 0.2, 'fire')
+        for i in range(14):
+            t = 0.3 + i * 0.05
+            j = int(t * n)
+            px, py, pz = pts[j]
+            B.octa(px + (r2.random() - 0.5) * 0.25, py + 0.18, pz + (r2.random() - 0.5) * 0.25, 0.06, 0.22 + 0.1 * t, 'fire')
+            B.octa(px + (r2.random() - 0.5) * 0.12, py + 0.14, pz + (r2.random() - 0.5) * 0.12, 0.03, 0.12 + 0.06 * t, 'fire2')
+        B.sphere(tx, ty + 0.2, tz, 0.13, 'fire2', lon=10, lat=6)
     else:
         sword_model(B, k)
         if style == 'flame':
@@ -779,7 +841,7 @@ def sword_model(B, k):
 
 def build_swords():
     print('swords')
-    for k in range(len(SWORDS)):
+    for k in [int(v) for v in os.environ.get('ONLY', '').split(',') if v] or range(len(SWORDS)):
         name, col, glow, ln, wd, curve, guard, style = SWORDS[k]
         M = scene()
         metal = style not in ('wood',)
@@ -789,8 +851,14 @@ def build_swords():
         M.add('glowgem', '#FFF4C0', emit='#FFD040', strength=8)
         M.add('dark', '#1E1E22', rough=0.6)
         M.add('cuff', '#5A2A8A', rough=0.8)
-        M.add('fire', '#FFB040', emit='#FF6A10', strength=8, alpha=0.85)
-        if style in ('pan', 'fork', 'bat', 'fish', 'club', 'toyhammer', 'sledge', 'lollipop', 'fist', 'mace', 'plasma', 'thunder', 'scythe'):
+        M.add('fire', '#FF4A00', emit='#FF3A00', strength=2.2, alpha=0.92)
+        M.add('fire2', '#FFD040', emit='#FFB020', strength=2.5)
+        M.add('white', '#FFFFFF', rough=0.4)
+        M.add('band', '#C8CCD4', metal=0.9, rough=0.3)
+        M.add('wood', '#E8C89A', rough=0.8)
+        M.add('blade2', '#E8A010' if style == 'pencil' else '#FF6A1A', rough=0.6, emit=('#FF3A08' if style == 'dragontail' else None), strength=1.2 if style == 'dragontail' else 0)
+        M.add('aura', '#FFFFFF', emit=(glow or '#FFFFFF'), strength=4, alpha=0.35)
+        if style in ('pan', 'fork', 'bat', 'fish', 'club', 'toyhammer', 'sledge', 'lollipop', 'fist', 'mace', 'plasma', 'thunder', 'scythe', 'poop', 'bolt', 'pencil', 'dragontail'):
             M.m['blade'].node_tree.nodes['Principled BSDF'].inputs['Metallic'].default_value = 0.7 if style in ('pan', 'fork', 'sledge', 'mace', 'thunder', 'scythe') else 0.0
             M.m['blade'].node_tree.nodes['Principled BSDF'].inputs['Roughness'].default_value = 0.35 if style in ('pan', 'fork', 'mace', 'thunder', 'scythe', 'plasma', 'lollipop') else 0.7
             M.m['guard'].node_tree.nodes['Principled BSDF'].inputs['Metallic'].default_value = 0.1
@@ -804,7 +872,7 @@ def build_swords():
 def render_sword_icons():
     """256 px icons of every sword, lying diagonally"""
     from mathutils import Vector
-    for k in range(len(SWORDS)):
+    for k in [int(v) for v in os.environ.get('ONLY', '').split(',') if v] or range(len(SWORDS)):
         bpy.ops.wm.read_factory_settings(use_empty=True)
         sc = bpy.context.scene
         bpy.ops.import_scene.gltf(filepath=os.path.join(C.MODELS, f'sword_{k}.glb'))

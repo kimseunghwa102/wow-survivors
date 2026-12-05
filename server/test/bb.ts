@@ -11,10 +11,10 @@ const assert = (c: any, m: string) => {
 }
 
 async function main() {
-  assert(swordPrice(0) === 0 && swordPrice(1) === 100_000 && swordPrice(20) === 100_000_000, 'prices 0 / 100k / 100M')
+  assert(swordPrice(0) === 0 && swordPrice(1) === 100_000 && swordPrice(24) === 100_000_000, 'prices 0 / 100k / 100M')
   let ok = true
-  for (let k = 2; k <= 20; k++) ok = ok && swordPrice(k) > swordPrice(k - 1)
-  assert(ok, 'prices climb: ' + [1, 5, 10, 15, 20].map((k) => swordPrice(k).toLocaleString('en-US')).join(' / '))
+  for (let k = 2; k <= 24; k++) ok = ok && swordPrice(k) > swordPrice(k - 1)
+  assert(ok, 'prices climb: ' + [1, 6, 12, 18, 24].map((k) => swordPrice(k).toLocaleString('en-US')).join(' / '))
   const db = new (newDb().adapters.createPg().Pool)()
   await migrate(db)
   const A = '0x' + 'b2'.repeat(20)
