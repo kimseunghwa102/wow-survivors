@@ -102,7 +102,7 @@ export const SWORD_NAMES: Row[] = [
   ['Plasma Blade', 'Hoja de Plasma', 'プラズマブレード', '플라즈마 블레이드', '等离子刃'],
   ['Lightning Bolt', 'Rayo', '稲妻', '번개 볼트', '闪电'],
   ['Thunder Hammer', 'Martillo del Trueno', '雷神の槌', '천둥 망치', '雷霆之锤'],
-  ['25 m Pencil', 'Lápiz de 25 m', '25メートル鉛筆', '25미터 연필', '25米铅笔'],
+  ['100 m Pencil', 'Lápiz de 100 m', '100メートル鉛筆', '100미터 연필', '100米铅笔'],
   ['Dragon Fang', 'Colmillo de Dragón', '竜の牙', '용의 송곳니', '龙牙'],
   ['Golden Scythe', 'Guadaña Dorada', '黄金の大鎌', '황금 낫', '黄金镰刀'],
   ['Heaven Splitter', 'Partecielos', '天割り', '하늘 가르개', '裂天'],

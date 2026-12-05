@@ -3,7 +3,7 @@
   "runtimeVersion": "7",
   "display": {
     "title": "WOW Building Breaker",
-    "description": "WOW BUILDING BREAKER \u2014 buildings fall from the sky! Jump, slash them apart floor by floor, guard to push them back. Upgrade your sword. Gold shared with WOW Nightswarm.",
+    "description": "WOW BUILDING BREAKER (닌자 건물부수기) — buildings fall from the sky onto a Japanese castle town. Jump, slash the bottom floor, guard to throw them back up. 25 crazy weapons from a frying pan to the Blazing Dragon Tail, ninja duels outside the ring, parkour up the castle walls.",
     "navmapThumbnail": "images/thumbnail.jpg"
   },
   "owner": "",
@@ -15,8 +15,10 @@
   "tags": [
     "game",
     "action",
-    "building",
-    "smash"
+    "ninja",
+    "japan",
+    "pvp",
+    "parkour"
   ],
   "scene": {
     "parcels": [

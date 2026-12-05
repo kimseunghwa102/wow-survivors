@@ -607,7 +607,7 @@ SWORDS = [  # name, main colour, glow (None = none), length, width, curve, secon
     ('Plasma Blade', '#BFF8FF', '#30E0FF', 1.2, 0.0, 0.0, '#2A2E36', 'plasma'),
     ('Lightning Bolt', '#F4FBFF', '#7FD8FF', 1.5, 0.0, 0.0, '#2A3A5A', 'bolt'),
     ('Thunder Hammer', '#7A8AA8', '#58C8FF', 1.0, 0.0, 0.0, '#3A2A1A', 'thunder'),
-    ('25 m Pencil', '#FFC820', None, 25.0, 0.0, 0.0, '#F2A6B4', 'pencil'),
+    ('100 m Pencil', '#FFC820', None, 100.0, 0.0, 0.0, '#F2A6B4', 'pencil'),
     ('Dragon Fang', '#E8C060', '#FF9A2A', 1.35, 0.09, 0.12, '#8A2A20', 'serrated'),
     ('Golden Scythe', '#FFD84A', '#FFB020', 1.6, 0.0, 0.0, '#3A2418', 'scythe'),
     ('Heaven Splitter', '#E8FFF8', '#7CFFD8', 1.55, 0.14, 0.0, '#D4A63A', 'great'),
