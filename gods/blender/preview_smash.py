@@ -18,7 +18,7 @@ def place(name, pos=(0, 0, 0), yaw=0, s=1.0):
         if o not in before and o.parent is None and o is not root: o.parent = root
         if o not in before and 'collider' in o.name: o.hide_render = True
     root.location = C.to_b(pos); root.rotation_euler = (0, 0, math.radians(yaw)); root.scale = (s, s, s)
-for n in ('plaza', 'walls', 'castle'): place(n)
+for n in ('plaza', 'walls', 'walls_hi', 'castle'): place(n)
 for o in bpy.data.objects:
     if o.name.startswith('wall'):
         o.visible_shadow = False

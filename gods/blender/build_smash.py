@@ -1395,6 +1395,17 @@ def build_plaza():
 
 
 # ───────────────────────── the town: machiya rows, the street, poles, lanterns ─────────────────────────
+def tex_tatami():
+    n = 256
+    g = tileable(fbm2(n, n, 30, 141))
+    x = np.arange(n)[None, :].repeat(n, 0)
+    weave = 0.92 + 0.08 * np.sin(x * 2 * np.pi / 4)
+    c = np.array((0.74, 0.70, 0.46))[None, None, :] * (weave * (0.9 + 0.15 * g))[..., None]
+    edge = ((np.arange(n) % 128) < 7)[:, None].repeat(n, 1)
+    c[edge] = np.array((0.18, 0.22, 0.16))
+    return save_tex('tatami.jpg', c)
+
+
 def tex_asphalt():
     n = 512
     a = tileable(fbm2(n, n, 40, 101))
@@ -1411,6 +1422,8 @@ def town_mats(M):
                  ('signY', '#E8C04A'), ('signW', '#F4F0E6')):
         M.add(k, c, rough=0.8)
     M.add('chochinR', '#E8402A', emit='#FF5A30', strength=2.2)
+    M.add('tatami', '#ffffff', rough=0.9, tex=tex_tatami(), tile=1.8)
+    M.add('shoji', '#FFF4DC', emit='#FFE6B0', strength=0.9)
     M.add('chochinW', '#FFF2D8', emit='#FFE0A0', strength=1.8)
     M.add('vendGlow', '#DDEEFF', emit='#BFE0FF', strength=1.6)
     M.add('lampG', '#FFF4D0', emit='#FFE6A0', strength=3)
@@ -1467,6 +1480,52 @@ def lquad(B, F, pts, m):
 CASTLE_BEHIND = [False]
 
 
+def house_room(B, F, u0, w, d, fh, plaster, wood, rng):
+    """the ground floor as a real room: plaster walls inside and out, a raised tatami floor, a wooden ceiling,
+    a glowing shoji screen at the back, a low table with cushions, a hanging scroll and a paper lantern"""
+    ua, ub = u0 + 0.12, u0 + w - 0.12
+    va, vb = 0.6, d - 0.05
+    uc = u0 + w / 2
+
+    def quad(pts, m):
+        B.faces(B.a(m), [F(*p) for p in pts], [[0, 1, 2, 3], [3, 2, 1, 0]])
+    # walls (double-sided, so they read from inside and out)
+    quad([(ua, 0, va), (ua, 0, vb), (ua, fh, vb), (ua, fh, va)], plaster)
+    quad([(ub, 0, va), (ub, 0, vb), (ub, fh, vb), (ub, fh, va)], plaster)
+    quad([(ua, 0, vb), (ub, 0, vb), (ub, fh, vb), (ua, fh, vb)], plaster)
+    # the front wall with the doorway
+    quad([(ua, 0, va), (uc - 0.6, 0, va), (uc - 0.6, fh, va), (ua, fh, va)], plaster)
+    quad([(uc + 0.6, 0, va), (ub, 0, va), (ub, fh, va), (uc + 0.6, fh, va)], plaster)
+    quad([(uc - 0.6, 2.2, va), (uc + 0.6, 2.2, va), (uc + 0.6, fh, va), (uc - 0.6, fh, va)], plaster)
+    # ceiling, floor
+    quad([(ua, fh - 0.06, va), (ub, fh - 0.06, va), (ub, fh - 0.06, vb), (ua, fh - 0.06, vb)], 'woodM')
+    quad([(ua, 0.16, va), (ub, 0.16, va), (ub, 0.16, vb), (ua, 0.16, vb)], 'tatami')
+    lbox(B, F, uc, 0.08, va + 0.05, w - 0.3, 0.16, 0.1, 'woodD')
+    # a beam, a glowing shoji at the back, a hanging scroll
+    lbox(B, F, uc, fh - 0.25, (va + vb) / 2, w - 0.3, 0.12, 0.12, wood)
+    sw = min(2.6, w - 1.2)
+    lbox(B, F, uc - 0.4, 1.35, vb - 0.03, sw, 1.7, 0.03, 'shoji')
+    for k in range(5):
+        lbox(B, F, uc - 0.4 - sw / 2 + k * sw / 4, 1.35, vb - 0.05, 0.035, 1.7, 0.02, 'woodD')
+    lbox(B, F, uc - 0.4, 1.35, vb - 0.05, sw, 0.035, 0.02, 'woodD')
+    lbox(B, F, ub - 0.5, 1.5, vb - 0.03, 0.5, 1.1, 0.02, 'paper')
+    lbox(B, F, ub - 0.5, 1.6, vb - 0.04, 0.2, 0.35, 0.01, 'dark')
+    lbox(B, F, ub - 0.5, 2.07, vb - 0.04, 0.6, 0.04, 0.04, 'woodD')
+    # low table, cushions, tea
+    vm = (va + vb) / 2
+    lbox(B, F, uc, 0.45, vm, 1.1, 0.06, 0.7, 'woodM')
+    for du, dv in ((-0.42, -0.42), (0.42, 0.42)):
+        lbox(B, F, uc + du * 0.0 + (0.3 if du > 0 else -0.3), 0.3, vm + dv * 0.0 + (0.25 if dv > 0 else -0.25), 0.06, 0.28, 0.06, 'woodD')
+    for dv in (-0.62, 0.62):
+        lbox(B, F, uc, 0.22, vm + dv, 0.5, 0.08, 0.45, ('noren2', 'indigo')[int(rng.random() * 2)])
+    x, y, z = F(uc + 0.2, 0.52, vm)
+    B.cyl(x, y, z, 0.05, 0.08, 'stone', seg=8)
+    # a paper lantern hanging in the room
+    x, y, z = F(uc, fh - 0.75, vm)
+    B.cyl(x, y, z, 0.2, 0.42, 'chochinW', seg=10)
+    B.box(x, y + 0.5, z, 0.02, 0.2, 0.02, 'woodD')
+
+
 def machiya(B, F, u0, w, d, floors, rng):
     """one town house: lattice ground floor, little eave, upper floor with slit windows, tiled gable roof, lanterns, noren"""
     fh = 3.0
@@ -1475,7 +1534,10 @@ def machiya(B, F, u0, w, d, floors, rng):
     uc = u0 + w / 2
     for f in range(floors):
         y = f * fh
-        lbox(B, F, uc, y + fh / 2, d / 2 + 0.3, w - 0.1, fh, d - 0.6, plaster)
+        if f == 0:
+            house_room(B, F, u0, w, d, fh, plaster, wood, rng)
+        else:
+            lbox(B, F, uc, y + fh / 2, d / 2 + 0.3, w - 0.1, fh, d - 0.6, plaster)
         # posts at both ends of the front
         for q in (u0 + 0.12, u0 + w - 0.12):
             lbox(B, F, q, y + fh / 2, 0.25, 0.22, fh, 0.22, wood)
@@ -1488,8 +1550,9 @@ def machiya(B, F, u0, w, d, floors, rng):
                 if abs(uu - uc) < 0.6:
                     continue
                 lbox(B, F, uu, 1.15, 0.28, 0.045, 1.9, 0.05, wood)
-            lbox(B, F, uc - 0.3, 1.0, 0.3, 0.55, 2.0, 0.05, 'woodL')
-            lbox(B, F, uc + 0.3, 1.0, 0.32, 0.55, 2.0, 0.05, 'paper')
+            # the sliding doors stand open: both panels pushed to the left
+            lbox(B, F, uc - 0.95, 1.0, 0.33, 0.55, 2.0, 0.04, 'woodL')
+            lbox(B, F, uc - 0.9, 1.0, 0.38, 0.55, 2.0, 0.04, 'paper')
             lbox(B, F, uc, 2.15, 0.3, w - 0.4, 0.08, 0.06, wood)
             nc = ('indigo', 'noren2', 'noren3')[int(rng.random() * 3)]
             for k in range(3):     # the noren curtain, split in three
@@ -1531,7 +1594,15 @@ def machiya(B, F, u0, w, d, floors, rng):
     # colliders: the body as one box, the roof as the street-side slope + a flat top reaching back to the castle
     # wall (no trench behind the house, no V where you could get wedged)
     back = d + (1.85 if CASTLE_BEHIND[0] else 0.2)
-    lcol(B, F, u0, u0 + w, 0, y, 0.2, back)
+    # the ground floor is a room you can walk into through the open door; the floors above are solid
+    lcol(B, F, u0, u0 + 0.16, 0, fh, 0.2, back)
+    lcol(B, F, u0 + w - 0.16, u0 + w, 0, fh, 0.2, back)
+    lcol(B, F, u0, u0 + w, 0, fh, d - 0.08, back)
+    lcol(B, F, u0, uc - 0.62, 0, fh, 0.2, 0.62)
+    lcol(B, F, uc + 0.62, u0 + w, 0, fh, 0.2, 0.62)
+    lcol(B, F, uc - 0.62, uc + 0.62, 2.25, fh, 0.2, 0.62)
+    lcol(B, F, u0 + 0.16, u0 + w - 0.16, 0, 0.16, 0.62, d - 0.08)
+    lcol(B, F, u0, u0 + w, fh - 0.08, y, 0.2, back)
     pts = [(u0 - 0.1, y, -0.8), (u0 + w + 0.1, y, -0.8), (u0 + w + 0.1, y + 1.75, rid), (u0 - 0.1, y + 1.75, rid),
            (u0 + w + 0.1, y + 1.75, back), (u0 - 0.1, y + 1.75, back), (u0 + w + 0.1, y, back), (u0 - 0.1, y, back)]
     colfaces(B, [F(*p) for p in pts], [[0, 1, 2, 3], [3, 2, 4, 5], [5, 4, 6, 7], [0, 3, 5, 7], [1, 6, 4, 2], [0, 7, 6, 1]])
@@ -1873,42 +1944,97 @@ def build_castle():
     finish('castle')
 
 
+OUTER_TOP = 160.0      # the outer wall's ridge
+OUTER_SPLIT = 88.0     # everything above this goes into walls_hi.glb (a stricter height limit would only hide that part)
+
+
 def build_walls():
+    """the OUTER wall: a sheer cliff of dressed stone blocks with white plaster bands and tiled eaves every 12 m,
+    rising behind the castle walls to 160 m and capped by a great tiled roof - no painted backdrop, no ceiling.
+    The eaves are flat ledges: a ninja who reaches the castle walkway can keep climbing."""
     print('walls')
-    M = scene()
-    import backdrop as BD
-    unlit(M, 'backdrop', save_tex('backdrop.jpg', BD.backdrop(1024, 1024, L.WALL_TOP), 92))
-    unlit(M, 'sky', save_tex('sky.jpg', BD.sky(), 90))
-    for k in ('backdrop', 'sky'):
-        M.m[k].use_backface_culling = True
-    P = PB(M)
-    T = L.WALL_TOP
+    for part in ('lo', 'hi'):
+        M = scene()
+        common_mats(M)
+        castle_mats(M)
+        M.add('oblock', '#ffffff', rough=0.9, tex=tex_ishigaki(), tile=7.0)
+        out = {part: (M, PB(M))}
+        outer_wall(out)
+        out[part][1].emit('walls' if part == 'lo' else 'walls_hi')
+        finish('walls' if part == 'lo' else 'walls_hi')
+
+
+def outer_wall(out):
+    D = 0.06            # the face's distance from the line
+    EAVE = 1.5
     for e in L.EDGES:
-        ins = 0.02
-        x0, z0, x1, z1 = e['x0'] + e['nx'] * ins, e['z0'] + e['nz'] * ins, e['x1'] + e['nx'] * ins, e['z1'] + e['nz'] * ins
-        B = P.at((x0 + x1) / 2 + e['nx'] * 0.5, (z0 + z1) / 2 + e['nz'] * 0.5)
-        u0, u1 = ((e['z0'], e['z1']) if e['x0'] == e['x1'] else (e['x0'], e['x1']))
-        B.quad((x0, -0.5, z0), (x1, -0.5, z1), (x1, T, z1), (x0, T, z0), 'backdrop', uv=((u0 / 96, 0), (u1 / 96, 0), (u1 / 96, 1), (u0 / 96, 1)))
-    for (cx, cz) in L.CELLS:
-        x0, z0, x1, z1 = cx * 16 + 0.02, cz * 16 + 0.02, cx * 16 + 15.98, cz * 16 + 15.98
-        uv = lambda x, z: ((x - L.X0) / (L.X1 - L.X0), (z - L.Z0) / (L.Z1 - L.Z0))
-        B = P.at(cx * 16 + 8, cz * 16 + 8)
-        B.quad((x0, T, z0), (x1, T, z0), (x1, T, z1), (x0, T, z1), 'sky', uv=(uv(x0, z0), uv(x1, z0), uv(x1, z1), uv(x0, z1)))
-    P.emit('wall')
-    from mathutils import Vector
-    for o in bpy.data.objects:
-        if o.type != 'MESH':
-            continue
-        for poly in o.data.polygons:
-            c, n = poly.center, poly.normal
-            if abs(n.z) > 0.9:
-                good = n.z < 0
-            else:
-                good = L.owned(-c.x - n.x * 0.5, -c.y - n.y * 0.5)
-            if not good:
-                poly.flip()
-        o.data.update()
-    finish('walls')
+        horiz = e['z0'] == e['z1']
+        a, b = (e['x0'], e['x1']) if horiz else (e['z0'], e['z1'])
+        nx, nz = e['nx'], e['nz']
+
+        def W(sv, y, n):
+            return (sv, y, e['z0'] + nz * n) if horiz else (e['x0'] + nx * n, y, sv)
+
+        def ext(sv, sgn):
+            p = (sv + sgn * 0.5, 0, e['z0'] - nz * 0.5) if horiz else (e['x0'] - nx * 0.5, 0, sv + sgn * 0.5)
+            return EAVE + 0.2 if L.owned(p[0], p[2]) else 0.0
+        a2, b2 = a - ext(a, -1), b + ext(b, 1)
+        cuts = sorted(set([a2, b2] + [k * 8.0 for k in range(-8, 16) if a2 < k * 8 < b2]))
+        for s0, s1 in zip(cuts, cuts[1:]):
+            if s1 - s0 < 0.05:
+                continue
+            m = W((s0 + s1) / 2, 0, 0.5)
+            mid = W(min(max((s0 + s1) / 2, a), b), 0, 0)
+            H = L.wall_h(mid[0], mid[2])
+            near_tower = any(t[0] - 1 < mid[0] < t[2] + 1 and t[1] - 1 < mid[2] < t[3] + 1 for t in L.TOWERS)
+            y0 = (H + 16.0 if near_tower else H + 4.0)
+            y0 = 12.0 * math.ceil(y0 / 12.0)
+
+            def put(ya, yb):
+                return [(part, max(ya, lo), min(yb, hi)) for part, lo, hi in (('lo', -1, OUTER_SPLIT), ('hi', OUTER_SPLIT, 999)) if part in out and min(yb, hi) > max(ya, lo)]
+
+            def q(ya, yb, na, nb, mat, part_override=None):
+                for part, ya2, yb2 in put(ya, yb):
+                    B = out[part][1].at(m[0], m[2])
+                    vs = [W(s0, ya2, na), W(s1, ya2, na), W(s1, yb2, nb), W(s0, yb2, nb)]
+                    B.faces(B.a(mat), vs, [[0, 1, 2, 3], [3, 2, 1, 0]])
+
+            def bx(ya, yb, na, nb, mat, collide=False):
+                for part, ya2, yb2 in put(ya, yb):
+                    B = out[part][1].at(m[0], m[2])
+                    p0, p1 = W(s0, ya2, na), W(s1, yb2, nb)
+                    B.box2(min(p0[0], p1[0]), ya2, min(p0[2], p1[2]), max(p0[0], p1[0]), yb2, max(p0[2], p1[2]), mat, collide=collide)
+            # the sheer face of blocks, all the way up (behind the castle it is hidden; above it, it is the sky line)
+            q(-0.5, OUTER_TOP, D, D, 'oblock')
+            for sv in (s0, s1):      # thin end caps
+                for part, ya2, yb2 in put(-0.5, OUTER_TOP):
+                    B = out[part][1].at(m[0], m[2])
+                    B.faces(B.a('oblock'), [W(sv, ya2, 0.0), W(sv, ya2, D), W(sv, yb2, D), W(sv, yb2, 0.0)], [[0, 1, 2, 3], [3, 2, 1, 0]])
+            # a solid collider for the whole face (nobody leaves the estate)
+            bx(-0.5, OUTER_TOP + 3, 0.0, D, None, collide=True)
+            # tiers above the castle: 8 m of blocks, then a 3 m white plaster band with arrow slits, then a tiled eave
+            y = y0
+            while y < OUTER_TOP - 6:
+                bx(y + 8.0, y + 11.0, D, D + 0.12, 'dobei')
+                bx(y + 8.0, y + 8.6, D + 0.12, D + 0.14, 'itabari')
+                sv = math.ceil(s0 / 2.5) * 2.5 + 1.25
+                while sv < s1 - 0.4:
+                    if sv - 0.4 > s0:
+                        for part, ya2, yb2 in put(y + 9.4, y + 10.0):
+                            B = out[part][1].at(m[0], m[2])
+                            B.faces(B.a('slit'), [W(sv - 0.25, ya2, D + 0.15), W(sv + 0.25, ya2, D + 0.15), W(sv + 0.25, yb2, D + 0.15), W(sv - 0.25, yb2, D + 0.15)], [[0, 1, 2, 3], [3, 2, 1, 0]])
+                    sv += 2.5
+                ye = y + 12.0
+                q(ye + 0.05, ye - 0.55, D + 0.1, EAVE, 'rooftile')
+                bx(ye - 0.75, ye - 0.53, EAVE - 0.1, EAVE + 0.04, 'blackP')
+                bx(ye - 0.05, ye + 0.18, D, D + 0.3, 'rooftile')
+                bx(ye - 0.6, ye - 0.25, D, EAVE, None, collide=True)       # the ledge
+                y = ye
+            # the great roof on top
+            q(OUTER_TOP, OUTER_TOP - 1.6, D, 3.0, 'rooftile')
+            bx(OUTER_TOP - 1.85, OUTER_TOP - 1.55, 2.85, 3.05, 'blackP')
+            bx(OUTER_TOP - 0.1, OUTER_TOP + 0.5, 0.0, 0.5, 'rooftile')
+            bx(OUTER_TOP + 0.5, OUTER_TOP + 0.9, 0.0, 0.2, 'shachi')
 
 
 def draw_ui():

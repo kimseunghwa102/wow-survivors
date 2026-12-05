@@ -22,7 +22,7 @@ PARCELS = ['-29,130', '-29,131', '-29,132', '-29,133', '-29,134', '-28,129', '-2
            '-26,133', '-26,134', '-25,128', '-25,130']
 CELLS = sorted({(int(p.split(',')[0]) - BASE[0], int(p.split(',')[1]) - BASE[1]) for p in PARCELS})
 CSET = set(CELLS)
-MAX_H = 20 * math.log2(len(PARCELS) + 1)  # 91.7 m
+MAX_H = 330.0                                  # the scene height limit (flat 330 m)
 WALL_TOP = 91.2
 X0, X1, Z0, Z1 = 0, 80, -32, 80
 
