@@ -125,111 +125,302 @@ def music():
     os.remove(path)
 
 
-# ───────────────────────── WOW BUILDING BREAKER ─────────────────────────
-def s_slash():
-    d = 0.32
+# ───────────────────────── WOW BUILDING BREAKER — Japanese sound set ─────────────────────────
+MIYAKO = [62, 63, 67, 69, 70, 74, 75, 79, 81, 82, 86]      # D Eb G A Bb (the koto's in-scale)
+YO = [62, 64, 67, 69, 71, 74, 76, 79, 81, 83, 86]          # D E G A B (festival yo-scale)
+_KS = {}
+
+
+def ks(f, d, decay=0.996, bright=0.5, seed=0):
+    """Karplus-Strong plucked string (koto / shamisen)"""
+    key = (round(f, 2), round(d, 3), decay, bright, seed)
+    if key in _KS:
+        return _KS[key].copy()
     n = int(SR * d)
-    swish = bp(noise(d), 1800, 9000) * np.sin(np.pi * np.clip(T(d) / d, 0, 1)) ** 1.5 * 0.9
-    ring = osc(sweep(2400, 1400, d), d) * expdec(n, 12) * 0.12
-    return mix(swish, ring)
+    p = max(2, int(SR / f))
+    r = np.random.default_rng(seed)
+    buf = r.uniform(-1, 1, p)
+    buf = lp(buf, 1500 + 6000 * bright) if p > 32 else buf
+    out = np.zeros(n)
+    i = 0
+    prev = 0.0
+    for k in range(n):
+        v = buf[i]
+        out[k] = v
+        nv = decay * (bright * v + (1 - bright) * 0.5 * (v + prev))
+        prev = v
+        buf[i] = nv
+        i += 1
+        if i >= p:
+            i = 0
+    out *= np.minimum(1, (d - T(d)) * 8)
+    _KS[key] = out
+    return out.copy()
+
+
+def koto(m, d=1.4, vel=1.0, seed=0):
+    x = ks(note(m), d, 0.9965, 0.55, seed) * 0.6 + ks(note(m) * 1.003, d, 0.996, 0.4, seed + 1) * 0.25
+    return x * vel
+
+
+def shamisen(m, d=0.5, vel=1.0, seed=0):
+    """bright, buzzy, short: a plectrum snap + string with the sawari buzz"""
+    x = ks(note(m), d, 0.992, 0.85, seed)
+    buzz = np.tanh(x * 3) * 0.35
+    snap = bp(noise(0.02), 2000, 8000) * expdec(int(SR * 0.02), 200) * 0.6
+    return mix(x * 0.6 + buzz, snap) * vel
+
+
+def taiko(d=0.8, f0=95, f1=48, vel=1.0, k=5.0):
+    n = int(SR * d)
+    body = osc(sweep(f0, f1, d), d) * expdec(n, k) * 1.0
+    skin = lp(noise(d), 600) * expdec(n, 22) * 0.5
+    slap = bp(noise(0.03), 300, 2500) * expdec(int(SR * 0.03), 90) * 0.5
+    return softclip(mix(body, skin, slap), 1.4) * vel
+
+
+def kara(vel=0.5):
+    """the taiko's wooden rim click (ka)"""
+    d = 0.08
+    n = int(SR * d)
+    return (sum(osc(f, d) * expdec(n, 70) for f in (1650, 2780)) * 0.4 + bp(noise(d), 1500, 6000) * expdec(n, 120) * 0.5) * vel
+
+
+def hyoshigi(vel=1.0):
+    """two hardwood clappers: the sharp KAN that opens a kabuki act"""
+    d = 0.5
+    n = int(SR * d)
+    tone = sum(a * osc(f, d) * expdec(n, k) for f, a, k in ((1890, 1.0, 26), (3070, 0.6, 34), (4410, 0.3, 45), (950, 0.25, 30)))
+    click = bp(noise(0.01), 2000, 9000) * expdec(int(SR * 0.01), 300)
+    return reverb(mix(tone * 0.5, click), 0.9, 0.22) * vel
+
+
+def kane(f=880, d=0.6, vel=1.0):
+    """chanchiki: the small festival hand gong"""
+    n = int(SR * d)
+    x = sum(a * osc(f * r, d) * expdec(n, k) for r, a, k in ((1, 1, 9), (1.47, 0.6, 12), (2.09, 0.5, 15), (2.56, 0.3, 18), (3.9, 0.25, 24)))
+    return mix(x * 0.3, bp(noise(0.015), 3000, 10000) * expdec(int(SR * 0.015), 200) * 0.4) * vel
+
+
+def bonsho(f=98, d=5.0):
+    """the great temple bell: a deep hum with slowly beating partials"""
+    n = int(SR * d)
+    t = T(d)
+    x = np.zeros(n)
+    for r, a, k in ((0.5, 0.5, 0.5), (1.0, 1.0, 0.8), (1.0035, 0.8, 0.8), (2.0, 0.45, 1.3), (2.76, 0.3, 1.8), (3.48, 0.2, 2.4), (5.2, 0.12, 3.5)):
+        x += a * np.sin(2 * np.pi * f * r * t) * np.exp(-k * t)
+    strike = lp(noise(0.08, 'brown'), 400) * expdec(int(SR * 0.08), 40) * 0.6
+    return reverb(mix(x * 0.5, strike), 2.0, 0.25)
+
+
+def fue(m, d, vib=5.5, vel=1.0, glide_from=None):
+    """shinobue bamboo flute: breathy sine with vibrato and a slide into the note"""
+    n = int(SR * d)
+    t = T(d)
+    f = np.full(n, note(m))
+    if glide_from is not None:
+        g = np.clip(t / 0.08, 0, 1)
+        f = note(glide_from) * (1 - g) + note(m) * g
+    f = f * (1 + 0.012 * np.sin(2 * np.pi * vib * t) * np.clip((t - 0.15) / 0.2, 0, 1))
+    tone = osc(f, d) + 0.18 * osc(f * 2, d) + 0.06 * osc(f * 3, d)
+    breath = bp(noise(d), note(m) * 1.5, min(12000, note(m) * 6)) * 0.12
+    env = np.minimum(1, t / 0.04) * np.minimum(1, (d - t) / 0.06)
+    return (tone * 0.5 + breath) * env * vel
+
+
+def s_slash():
+    """katana: a fast whoosh and the steel ring - shakin!"""
+    d = 0.5
+    n = int(SR * d)
+    sw = sweep_noise = bp(noise(d), 2500, 11000) * np.sin(np.pi * np.clip(T(d) / 0.22, 0, 1)) ** 2 * (T(d) < 0.22) * 0.9
+    ring = sum(a * osc(f, d) * expdec(n, k) for f, a, k in ((3150, 0.5, 9), (4720, 0.35, 12), (6810, 0.22, 16), (8990, 0.12, 20)))
+    ring = at(ring * 0.35, 0.05, d)
+    return reverb(mix(sw, ring), 0.6, 0.15)
 
 
 def s_crack():
-    d = 0.22
+    """a floor takes a hit: a wooden KON + a little taiko thud"""
+    d = 0.35
     n = int(SR * d)
-    hit = bp(noise(d), 600, 4000) * expdec(n, 30) * 1.2
-    knock = osc(sweep(220, 90, d), d) * expdec(n, 22) * 0.9
-    return softclip(mix(hit, knock), 1.8)
+    wood = sum(a * osc(f, d) * expdec(n, k) for f, a, k in ((720, 1.0, 30), (1460, 0.5, 40), (2380, 0.3, 55)))
+    return softclip(mix(wood * 0.6, taiko(0.3, 150, 80, 0.6, 14), bp(noise(d), 800, 5000) * expdec(n, 50) * 0.5), 1.4)
 
 
 def s_break():
-    d = 1.4
+    """a floor breaks: the big DON of an o-daiko, rubble, and a shamisen flourish"""
+    d = 1.6
     n = int(SR * d)
-    body = lp(noise(d, 'brown'), 900) * expdec(n, 3.2) * 1.6
+    don = taiko(1.4, 90, 42, 1.3, 3.2)
     rubble = np.zeros(n)
-    for k in range(26):
-        t0 = rng.random() * 0.9
-        c = bp(noise(0.06), 800 + rng.random() * 3000, 6000) * expdec(int(SR * 0.06), 40) * (0.3 + rng.random() * 0.5)
+    for k in range(22):
+        t0 = 0.05 + rng.random() * 0.8
+        c = bp(noise(0.05), 600 + rng.random() * 3000, 7000) * expdec(int(SR * 0.05), 45) * (0.2 + rng.random() * 0.35)
         rubble += at(c, t0, d)[:n]
-    glass = bp(noise(d), 4000, 11000) * expdec(n, 5) * 0.25
-    return reverb(softclip(mix(body, rubble, glass), 1.4), 1.0, 0.2)
+    sh = np.zeros(n)
+    for i, m in enumerate((74, 79, 81)):
+        sh += at(shamisen(m, 0.4, 0.5, i), 0.06 + i * 0.07, d)[:n]
+    return reverb(softclip(mix(don, rubble, sh), 1.3), 1.0, 0.18)
 
 
 def s_guard():
-    d = 0.9
-    n = int(SR * d)
-    clang = mix(osc(620 * np.ones(n), d) * 0.5, osc(1240 * np.ones(n), d) * 0.3, osc(1870 * np.ones(n), d) * 0.2) * expdec(n, 6)
-    thud = osc(sweep(140, 60, d), d) * expdec(n, 14) * 0.8
-    return reverb(mix(clang, thud), 0.8, 0.25)
+    """the push-back: a struck temple gong + a taiko hit"""
+    d = 1.6
+    gong = kane(330, d, 1.0) * 1.4
+    return reverb(mix(gong, taiko(0.6, 120, 60, 0.9, 7)), 1.2, 0.25)
 
 
 def s_land():
-    d = 2.2
+    """the building lands on you: a deep o-daiko and a falling rumble"""
+    d = 2.4
     n = int(SR * d)
-    sub = osc(sweep(70, 26, d), d) * expdec(n, 2.2) * 1.2
-    body = lp(noise(d, 'brown'), 300) * expdec(n, 2.0) * 2.0
-    return reverb(softclip(mix(sub, body), 1.8), 1.4, 0.25)
+    body = lp(noise(d, 'brown'), 280) * expdec(n, 2.2) * 1.8
+    return reverb(softclip(mix(taiko(2.0, 70, 30, 1.6, 2.0), body), 1.6), 1.4, 0.25)
 
 
 def s_heart():
-    d = 0.8
-    seq = [(76, 0.0), (72, 0.14), (67, 0.28)]
+    """a heart lost: three falling koto notes in the in-scale"""
+    d = 1.5
     out = np.zeros(int(SR * d))
-    for m, t0 in seq:
-        out += at(osc(note(m), 0.3, 'sq') * expdec(int(SR * 0.3), 9) * 0.3, t0, d)[:len(out)]
-    return out
+    for i, m in enumerate((75, 70, 67)):
+        out += at(koto(m, 1.0, 0.8, i), i * 0.16, d)[:len(out)]
+    return reverb(out, 1.2, 0.25)
 
 
 def s_clear():
+    """a building demolished: the temple bell + a rising koto sweep"""
+    d = 3.0
+    out = bonsho(196, d) * 0.7
+    out = np.pad(out, (0, max(0, int(SR * d) - len(out))))[:int(SR * d)]
+    for i, m in enumerate(MIYAKO[:8]):
+        out += at(koto(m + 12, 1.0, 0.45, i), 0.05 + i * 0.06, d)[:len(out)]
+    return out
+
+
+def s_coin():
+    """gold: the suzu bells of a shrine"""
+    d = 0.7
+    out = np.zeros(int(SR * d))
+    for k in range(7):
+        f = 2600 + rng.random() * 2400
+        b = sum(a * osc(f * r, 0.4) * expdec(int(SR * 0.4), kk) for r, a, kk in ((1, 1, 14), (2.4, 0.4, 20), (3.9, 0.2, 28)))
+        out += at(b * 0.18, rng.random() * 0.18, d)[:len(out)]
+    return reverb(out, 0.6, 0.2)
+
+
+def s_level():
+    """a new sword: a full koto glissando and a fue call"""
+    d = 2.2
+    out = np.zeros(int(SR * d))
+    for i, m in enumerate(MIYAKO):
+        out += at(koto(m, 1.2, 0.55, i), i * 0.045, d)[:len(out)]
+    out += at(fue(86, 0.9, vel=0.35, glide_from=81), 0.55, d)[:len(out)]
+    return reverb(out, 1.4, 0.25)
+
+
+def s_wave():
+    """a new stage: KAN ... KAN-KAN of the hyoshigi and a taiko roll"""
     d = 1.6
     out = np.zeros(int(SR * d))
-    for i, m in enumerate((69, 72, 76, 81, 84)):
-        out += at(bell(note(m), 0.9) * 0.35, i * 0.09, d)[:len(out)]
-    return reverb(out, 1.2, 0.3)
+    for t0 in (0.0, 0.45, 0.62):
+        out += at(hyoshigi(0.9), t0, d)[:len(out)]
+    for k in range(6):
+        out += at(taiko(0.4, 110, 60, 0.35 + k * 0.08, 8), 0.8 + k * 0.08, d)[:len(out)]
+    return out
+
+
+def s_alarm():
+    """danger: a quick mokugyo wood-block tick"""
+    d = 0.25
+    n = int(SR * d)
+    return sum(a * osc(f, d) * expdec(n, k) for f, a, k in ((560, 1.0, 26), (1290, 0.4, 40))) * 0.6
+
+
+def s_down():
+    """game over: a long fue sigh falling and the temple bell"""
+    d = 3.2
+    out = bonsho(110, d) * 0.6
+    out = np.pad(out, (0, max(0, int(SR * d) - len(out))))[:int(SR * d)]
+    out += at(fue(74, 0.6, vel=0.35), 0.0, d)[:len(out)]
+    out += at(fue(70, 0.6, vel=0.32, glide_from=74), 0.55, d)[:len(out)]
+    out += at(fue(67, 1.2, vel=0.3, glide_from=70), 1.1, d)[:len(out)]
+    return out
 
 
 def music_breaker():
-    """an upbeat festival loop: pentatonic koto-like plucks, taiko, shaker, 16 bars at 140 bpm"""
-    bpm = 140
+    """a matsuri (summer festival) loop: shamisen riff, shinobue melody, taiko, chanchiki — 16 bars at 132 bpm"""
+    bpm = 132
     beat = 60 / bpm
     bars = 16
     d = bars * 4 * beat
     n = int(SR * d)
     out = np.zeros(n)
-    scale = [62, 64, 67, 69, 71, 74, 76, 79]        # D major pentatonic-ish
-    r = np.random.default_rng(3)
-    melody = [scale[int(i)] for i in r.integers(0, len(scale), 64)]
+    r = np.random.default_rng(5)
+    # the shamisen ostinato (8ths), two-bar phrase over the yo-scale
+    riff = [62, 69, 74, 69, 71, 69, 67, 64, 62, 69, 74, 76, 74, 71, 69, 67]
     for b in range(bars):
         t0 = b * 4 * beat
         for k in range(8):
-            m = melody[(b % 8) * 8 + k]
-            a1 = osc(note(m), beat * 0.6, 'tri')
-            a2 = osc(note(m + 12), beat * 0.6)
-            nn = min(len(a1), len(a2))
-            pl = a1[:nn] * expdec(nn, 7) * 0.16 + a2[:nn] * expdec(nn, 12) * 0.05
-            out += at(pl, t0 + k * beat / 2, d)[:n]
-        root = [50, 47, 43, 45][b % 4]
-        bs = lp(osc(note(root), beat * 4, 'saw'), 300)
-        env = np.minimum(1, (beat * 4 - T(beat * 4)) * 3)
-        nn = min(len(bs), len(env))
-        bass = bs[:nn] * 0.12 * env[:nn]
-        out += at(bass, t0, d)[:n]
+            m = riff[(b % 2) * 8 + k] - (0 if b % 8 < 6 else 2 if k % 2 else 0)
+            out += at(shamisen(m, beat * 0.9, 0.28 if k % 2 == 0 else 0.2, k), t0 + k * beat / 2, d)[:n]
+        # taiko: DON . DON-DON . ka-ra
+        pat = [(0, 'don'), (1, 'ka'), (1.5, 'ka'), (2, 'don'), (2.5, 'don'), (3, 'ka'), (3.5, 'don' if b % 4 == 3 else 'ka')]
+        for (bt, kind) in pat:
+            hit = taiko(0.5, 100, 52, 0.55, 6) if kind == 'don' else kara(0.25)
+            out += at(hit, t0 + bt * beat, d)[:n]
+        # chanchiki on the off-beats
         for k in range(4):
-            tk = osc(sweep(110, 55, 0.3), 0.3)
-            taiko = tk * expdec(len(tk), 9) * (0.6 if k % 2 == 0 else 0.35)
-            out += at(taiko, t0 + k * beat, d)[:n]
-            sh = hp(noise(0.06), 6000)
-            sh = sh * expdec(len(sh), 50) * 0.1
-            out += at(sh, t0 + k * beat + beat / 2, d)[:n]
-    out = reverb(out, 1.0, 0.15)[:n]
-    out = np.tanh(out / np.abs(out).max() * 1.2) * 0.8
+            out += at(kane(1320, 0.25, 0.12 if k % 2 else 0.07), t0 + k * beat + beat / 2, d)[:n]
+    # shinobue melody: 4-bar phrases, rests between
+    phrases = [
+        [(79, 1), (81, 0.5), (83, 0.5), (81, 1), (79, 1), (76, 2), (74, 2)],
+        [(74, 1), (76, 1), (79, 1.5), (81, 0.5), (83, 2), (81, 1), (79, 1)],
+        [(86, 1.5), (83, 0.5), (81, 1), (79, 1), (81, 1), (79, 1), (76, 2)],
+        [(74, 1), (76, 0.5), (79, 0.5), (76, 1), (74, 1), (74, 4)],
+    ]
+    for ph in range(4):
+        t = (ph * 4) * 4 * beat
+        prev = None
+        for (m, ln) in phrases[ph]:
+            out += at(fue(m, ln * beat * 0.95, vel=0.22, glide_from=prev), t, d)[:n]
+            prev = m
+            t += ln * beat
+    out = reverb(out, 1.3, 0.2)[:n]
+    out = np.tanh(out / np.abs(out).max() * 1.3) * 0.8
     path = os.path.join(OUT, 's_music.wav')
     with wave.open(path, 'w') as w:
         w.setnchannels(1)
         w.setsampwidth(2)
         w.setframerate(SR)
         w.writeframes((out * 32767).astype(np.int16).tobytes())
-    subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', path, '-b:a', '96k', os.path.join(OUT, 's_music.mp3')], check=True)
+    subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', path, '-b:a', '112k', os.path.join(OUT, 's_music.mp3')], check=True)
+    os.remove(path)
+
+
+def ambience():
+    """a gentle 24 s loop: breeze through the trees and the odd furin wind chime"""
+    d = 24.0
+    n = int(SR * d)
+    t = T(d)
+    wind = lp(noise(d, 'pink'), 900) * (0.5 + 0.5 * np.sin(2 * np.pi * t / 8.0) ** 2) * 0.25
+    out = wind.copy()
+    r = np.random.default_rng(11)
+    for k in range(9):
+        t0 = 1.0 + k * 2.5 + r.random() * 1.2
+        f = 2400 + r.random() * 600
+        ch = sum(a * osc(f * rr, 2.0) * expdec(int(SR * 2.0), kk) for rr, a, kk in ((1, 1, 2.5), (2.71, 0.4, 4), (5.1, 0.15, 7)))
+        out += at(ch * 0.07, t0, d)[:n]
+    # fade the edges into each other for a seamless loop
+    m = int(SR * 1.0)
+    out[:m] = out[:m] * np.linspace(0, 1, m) + out[-m:] * np.linspace(1, 0, m)
+    out = out[:-m]
+    out = out / np.abs(out).max() * 0.6
+    path = os.path.join(OUT, 's_amb.wav')
+    with wave.open(path, 'w') as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(SR)
+        w.writeframes((out * 32767).astype(np.int16).tobytes())
+    subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', path, '-b:a', '64k', os.path.join(OUT, 's_amb.mp3')], check=True)
     os.remove(path)
 
 
@@ -238,3 +429,4 @@ if __name__ == '__main__':
                      ('s_heart', s_heart), ('s_clear', s_clear), ('s_coin', s_coin), ('s_level', s_level), ('s_wave', s_wave), ('s_alarm', s_alarm), ('s_down', s_down)]:
         S.save(name, fn())
     music_breaker()
+    ambience()

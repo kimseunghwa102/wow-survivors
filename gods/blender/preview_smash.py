@@ -18,7 +18,10 @@ def place(name, pos=(0, 0, 0), yaw=0, s=1.0):
         if o not in before and o.parent is None and o is not root: o.parent = root
         if o not in before and 'collider' in o.name: o.hide_render = True
     root.location = C.to_b(pos); root.rotation_euler = (0, 0, math.radians(yaw)); root.scale = (s, s, s)
-for n in ('plaza', 'walls'): place(n)
+for n in ('plaza', 'walls', 'castle'): place(n)
+for o in bpy.data.objects:
+    if o.name.startswith('wall'):
+        o.visible_shadow = False
 if os.environ.get('PORTAL'):
     px, pz = L.SPAWN[0] - 6, L.SPAWN[1] - 4
     yaw = math.degrees(math.atan2(L.SPAWN[0] - px, L.SPAWN[1] - pz)) + 180
@@ -34,5 +37,5 @@ cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); sc.collection.ob
 from mathutils import Vector
 eye, look = tuple(map(float, os.environ.get('EYE','48,2,-16').split(','))), tuple(map(float, os.environ.get('LOOK','48,16,0').split(',')))
 cam.location = Vector(C.to_b(eye)); cam.rotation_euler = (Vector(C.to_b(look)) - cam.location).to_track_quat('-Z', 'Y').to_euler()
-sc.render.engine = 'CYCLES'; sc.cycles.samples = 16; sc.render.resolution_x, sc.render.resolution_y = 900, 560
+sc.render.engine = 'CYCLES'; sc.cycles.samples = 24; sc.render.resolution_x, sc.render.resolution_y = 900, 560
 sc.render.filepath = os.path.join(HERE, f'smash_{t}.png'); bpy.ops.render.render(write_still=True)

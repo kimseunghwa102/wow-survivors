@@ -13,7 +13,12 @@ export const swordPrice = (k: number) => (k <= 0 ? 0 : k >= 20 ? 100_000_000 : s
 export const floorGold = (stage: number) => Math.round(250 * Math.pow(1.17, Math.max(0, stage - 1)))
 export const buildingGold = (stage: number) => floorGold(stage) * 8
 /** floor toughness grows with the stage at the same rate as the gold */
-export const floorHp = (stage: number, type: number) => 2.4 * Math.pow(1.17, Math.max(0, stage - 1)) * [1, 1.1, 1.2, 1.3, 1.4][type % 5]
+// early stages are a breeze (stage 1: one slash per floor with the starter sword), then it climbs
+export const floorHp = (stage: number, type: number) => {
+  const s = Math.max(1, stage)
+  const base = s <= 5 ? 0.7 * Math.pow(1.36, s - 1) : 0.7 * Math.pow(1.36, 4) * Math.pow(1.17, s - 5)
+  return base * [1, 1.05, 1.1, 1.15, 1.2][type % 5]
+}
 
 /** what a sword does */
 export function swordStats(k: number) {

@@ -201,6 +201,18 @@ def tex_bark():
     return save_tex('bark.jpg', np.array((0.25, 0.17, 0.13))[None, None, :] * (0.7 + 0.4 * s[..., None]))
 
 
+def tex_petals():
+    n = 256
+    r = np.random.default_rng(93)
+    g = tileable(fbm2(n, n, 30, 94))
+    c = np.array((0.90, 0.66, 0.74))[None, None, :] * (0.8 + 0.3 * g[..., None])
+    dots = r.random((n, n))
+    p = gaussian_filter((dots > 0.985).astype(float), 1.1, mode='wrap')
+    p = np.clip(p * 6, 0, 1)[..., None]
+    c = c * (1 - p) + np.array((1.0, 0.80, 0.87))[None, None, :] * p
+    return save_tex('petals.jpg', c)
+
+
 def tex_blossom():
     n = 256
     a = tileable(fbm2(n, n, 10, 91))
@@ -290,6 +302,8 @@ def common_mats(M):
     M.add('concrete', '#ffffff', rough=0.85, tex=tex_concrete(), tile=3.0)
     M.add('bark', '#ffffff', rough=0.95, tex=tex_bark(), tile=1.0)
     M.add('blossom', '#ffffff', rough=0.9, tex=tex_blossom(), tile=1.5)
+    M.add('blossom2', '#E8A8BC', rough=0.9, tex=tex_blossom(), tile=1.2)
+    M.add('petals', '#ffffff', rough=1.0, tex=tex_petals(), tile=3.0)
     M.add('red', '#B8281E', rough=0.45, metal=0.05)
     M.add('darkwood', '#3A2418', rough=0.7)
     M.add('gold', '#D4A63A', rough=0.3, metal=0.9)
@@ -815,6 +829,12 @@ def build_fx():
     B.emit('spark')
     finish('spark')
     M = scene()
+    M.add('petal', '#FFC8D8', rough=0.9, emit='#FF9EB8', strength=0.35)
+    B = Builder(M)
+    B.faces(B.a('petal'), [(-0.06, 0, -0.04), (0.06, 0, -0.03), (0.07, 0, 0.03), (-0.04, 0, 0.05)], [[0, 1, 2, 3], [3, 2, 1, 0]])
+    B.emit('petal')
+    finish('petal')
+    M = scene()
     M.add('dust', '#B8AFA2', rough=1.0, emit='#5A554E', strength=0.3)
     B = Builder(M)
     B.sphere(0, 0, 0, 0.5, 'dust', lon=8, lat=5)
@@ -843,31 +863,71 @@ class PB:
             b.emit(f'{prefix}_{cx}_{cz}')
 
 
+def limb(B, p0, p1, r0, r1, m, seg=6):
+    """a tapered tube between two points"""
+    p0, p1 = np.array(p0, float), np.array(p1, float)
+    d = p1 - p0
+    d /= (np.linalg.norm(d) + 1e-9)
+    up = np.array((0, 1, 0)) if abs(d[1]) < 0.9 else np.array((1, 0, 0))
+    u = np.cross(d, up)
+    u /= np.linalg.norm(u)
+    v = np.cross(d, u)
+    vs = []
+    for (c, r) in ((p0, r0), (p1, r1)):
+        for k in range(seg):
+            a = 2 * math.pi * k / seg
+            vs.append(tuple(c + (u * math.cos(a) + v * math.sin(a)) * r))
+    fs = [[k, (k + 1) % seg, seg + (k + 1) % seg, seg + k] for k in range(seg)]
+    B.faces(B.a(m), vs, fs)
+
+
+def clump(B, cx, cy, cz, r, m, rng, flat=0.7):
+    """a fluffy blossom clump: a lumpy sphere, flattened underneath"""
+    lon, lat = 10, 6
+    vs, fs = [], []
+    jit = 0.82 + 0.3 * rng.random((lat + 1, lon))
+    for i in range(lat + 1):
+        th = math.pi * i / lat
+        for j in range(lon):
+            ph = 2 * math.pi * j / lon
+            rr = r * (jit[i, j] if 0 < i < lat else 0.9)
+            y = math.cos(th) * rr * (flat if math.cos(th) < 0 else 0.85)
+            vs.append((cx + math.sin(th) * math.cos(ph) * rr, cy + y, cz + math.sin(th) * math.sin(ph) * rr))
+    for i in range(lat):
+        for j in range(lon):
+            a0, a1 = i * lon + j, i * lon + (j + 1) % lon
+            fs.append([a0, a1, a1 + lon, a0 + lon][::-1])
+    B.faces(B.a(m), vs, fs, smooth=True)
+
+
 def sakura(B, x, z, s, rng):
-    """a cherry tree in full bloom: a bark trunk that forks, clouds of blossom"""
-    h = 2.6 * s
-    B.cyl(x, 0, z, 0.22 * s, h, 'bark', seg=7, r_top=0.15 * s)
-    tops = []
-    for k in range(4):
-        a = k * math.pi / 2 + rng.random() * 0.8
-        ln = (1.4 + rng.random() * 0.8) * s
-        ex, ez = x + math.cos(a) * ln, z + math.sin(a) * ln
-        ey = h + (0.8 + rng.random() * 0.6) * s
-        mx, mz, my = (x + ex) / 2, (z + ez) / 2, (h + ey) / 2
-        L_ = math.sqrt((ex - x) ** 2 + (ey - h) ** 2 + (ez - z) ** 2)
-        B.box(mx, my, mz, 0.16 * s, L_, 0.16 * s, 'bark', yaw=-math.degrees(a) + 90, roll=0, pitch=0) if False else None
-        # a branch as a short tilted cylinder chain
-        for q in range(4):
-            t0, t1 = q / 4, (q + 1) / 4
-            px, py, pz = x + (ex - x) * t0, h + (ey - h) * t0, z + (ez - z) * t0
-            B.box(px + (ex - x) / 8, py + (ey - h) / 8, pz + (ez - z) / 8, 0.14 * s * (1 - t0 * 0.5), 0.14 * s * (1 - t0 * 0.5), 0.14 * s * (1 - t0 * 0.5), 'bark')
-        tops.append((ex, ey, ez))
-    tops.append((x, h + 1.6 * s, z))
-    for (ex, ey, ez) in tops:
-        for q in range(3):
-            r = (0.9 + rng.random() * 0.6) * s
-            B.sphere(ex + (rng.random() - 0.5) * s, ey + (rng.random() - 0.3) * 0.6 * s, ez + (rng.random() - 0.5) * s, r, 'blossom', lon=7, lat=4,
-                     ry=r * 0.75)
+    """a cherry tree in full bloom: a leaning trunk that forks into limbs, many fluffy blossom clumps, petals on the ground"""
+    lean = rng.random() * 2 * math.pi
+    h = 2.3 * s
+    top = (x + math.cos(lean) * 0.35 * s, h, z + math.sin(lean) * 0.35 * s)
+    limb(B, (x, -0.05, z), (x + math.cos(lean) * 0.15 * s, h * 0.5, z + math.sin(lean) * 0.15 * s), 0.3 * s, 0.22 * s, 'bark', 7)
+    limb(B, (x + math.cos(lean) * 0.15 * s, h * 0.5, z + math.sin(lean) * 0.15 * s), top, 0.22 * s, 0.17 * s, 'bark', 7)
+    tips = []
+    for k in range(5):
+        a = k * 2 * math.pi / 5 + rng.random() * 0.7
+        ln = (1.5 + rng.random() * 0.9) * s
+        mid = (top[0] + math.cos(a) * ln * 0.5, top[1] + (0.5 + rng.random() * 0.4) * s, top[2] + math.sin(a) * ln * 0.5)
+        end = (top[0] + math.cos(a) * ln, top[1] + (0.9 + rng.random() * 0.7) * s, top[2] + math.sin(a) * ln)
+        limb(B, top, mid, 0.13 * s, 0.09 * s, 'bark', 5)
+        limb(B, mid, end, 0.09 * s, 0.04 * s, 'bark', 5)
+        tips.append(end)
+        tips.append(mid)
+    tips.append((top[0], top[1] + 1.7 * s, top[2]))
+    for (ex, ey, ez) in tips:
+        for q in range(2):
+            r = (0.65 + rng.random() * 0.45) * s
+            m = 'blossom' if rng.random() > 0.3 else 'blossom2'
+            clump(B, ex + (rng.random() - 0.5) * 0.9 * s, ey + (rng.random() - 0.2) * 0.5 * s, ez + (rng.random() - 0.5) * 0.9 * s, r, m, rng)
+    # fallen petals: an irregular pink carpet under the crown
+    n = 14
+    rr = [(2.6 + rng.random() * 0.9) * s for _ in range(n)]
+    ring = [(x + math.cos(2 * math.pi * k / n) * rr[k], 0.03, z + math.sin(2 * math.pi * k / n) * rr[k]) for k in range(n)]
+    B.faces(B.a('petals'), [(x, 0.03, z)] + ring, [[0, 1 + (k + 1) % n, 1 + k] for k in range(n)])
 
 
 def lantern(B, x, z):
@@ -1123,6 +1183,11 @@ def build_town(M, P):
                 w = max(1.5, cut if cut else w)
             mid = F(u + w / 2, 0, depth / 2)
             B = P.at(mid[0], mid[2])
+            c0, c1 = F(u, 0, -1.0), F(u + w, 0, depth)
+            hx0, hx1, hz0, hz1 = min(c0[0], c1[0]), max(c0[0], c1[0]), min(c0[2], c1[2]), max(c0[2], c1[2])
+            if any(hx0 < t[2] and hx1 > t[0] and hz0 < t[3] and hz1 > t[1] for t in L.TOWERS):
+                u += w
+                continue
             if w >= 3.0:
                 machiya(B, F, u + 0.05, w - 0.1, depth, 2 if rng.random() > 0.25 else 3, rng)
             u += w
@@ -1160,21 +1225,21 @@ def build_town(M, P):
     for (x, z) in west:
         for k in range(7):
             t = (k + 0.5) / 7
-            lx = x - 0.3 - t * (x - 6.6)
+            lx = x - 0.3 - t * (x - 8.6)
             ly = 4.4 - 0.45 * math.sin(math.pi * t)
             B = P.at(lx, z)
             B.cyl(lx, ly - 0.17, z, 0.14, 0.34, 'chochinR' if k % 2 else 'chochinW', seg=8)
             B.box(lx, ly + 0.2, z, 0.02, 0.1, 0.02, 'wire')
-        B = P.at((x + 6.6) / 2, z)
-        B.box((x + 6.6) / 2, 4.35, z, x - 6.6, 0.015, 0.015, 'wire')
+        B = P.at((x + 8.6) / 2, z)
+        B.box((x + 8.6) / 2, 4.35, z, x - 8.6, 0.015, 0.015, 'wire')
     # vending machines, benches, bicycles at the street side
-    for (x, z) in ((13.8, 8.0), (13.8, 30.0), (60.0, 70.6), (52.0, -24.4)):
+    for (x, z) in ((13.4, 8.0), (13.4, 30.0), (60.0, 69.4), (52.0, -22.6)):
         B = P.at(x, z)
         face = -1 if x < 16 else 1
         B.box(x, 0.9, z, 0.75, 1.8, 0.7, 'vend')
         B.box(x - 0.36 * (1 if x < 16 else 0), 1.15, z + (0 if x < 16 else -0.36), 0.03 if x < 16 else 0.6, 0.9, 0.6 if x < 16 else 0.03, 'vendGlow')
         B.box(x, 1.75, z, 0.78, 0.12, 0.72, 'vendR' if z > 10 else 'vendB')
-    for (x, z) in ((14.0, 20.0), (14.0, 40.0)):
+    for (x, z) in ((13.5, 20.0), (13.5, 40.0)):
         B = P.at(x, z)
         B.box(x, 0.42, z, 0.45, 0.06, 1.6, 'woodL')
         for q in (-0.65, 0.65):
@@ -1182,11 +1247,149 @@ def build_town(M, P):
 
 
 
+# ───────────────────────── the castle wall: ishigaki stone, white dobei, tiled roof, corner yagura ─────────────────────────
+def tex_ishigaki():
+    """big irregular dressed stones with dark joints (wraps)"""
+    from scipy.spatial import cKDTree
+    n = 512
+    r = np.random.default_rng(77)
+    pts = r.random((60, 2)) * n
+    pts[:, 1] = (np.arange(60) // 10 + 0.3 + r.random(60) * 0.4) * (n / 6)     # rough courses
+    tiles = np.concatenate([pts + np.array((dx, dy)) * n for dx in (-1, 0, 1) for dy in (-1, 0, 1)])
+    yy, xx = np.mgrid[0:n, 0:n]
+    q = np.stack([xx.ravel(), yy.ravel()], 1)
+    d, i = cKDTree(tiles).query(q, k=2)
+    edge = (d[:, 1] - d[:, 0]).reshape(n, n)
+    idx = (i[:, 0] % 60).reshape(n, n)
+    tone = r.random(60)[idx]
+    grain = tileable(fbm2(n, n, 18, 78))
+    base = np.array((0.56, 0.56, 0.55))[None, None, :] * (0.72 + 0.4 * tone[..., None]) * (0.85 + 0.25 * grain[..., None])
+    warm = np.array((0.05, 0.03, -0.01))[None, None, :] * (r.random(60)[idx] > 0.75)[..., None]
+    joint = smoothstep(1.0, 4.5, edge)[..., None]
+    bevel = 1.0 + 0.12 * np.clip(edge / 30, 0, 1)[..., None]
+    c = (base + warm) * bevel * (0.35 + 0.65 * joint)
+    moss = smoothstep(0.62, 0.75, fbm2(n, n, 40, 79)) * (1 - joint[..., 0]) * 0.6
+    c = c * (1 - moss[..., None]) + np.array((0.25, 0.32, 0.18))[None, None, :] * moss[..., None]
+    return save_tex('ishigaki.jpg', c)
+
+
+def castle_mats(M):
+    M.add('ishigaki', '#ffffff', rough=0.92, tex=tex_ishigaki(), tile=4.5)
+    M.add('dobei', '#ffffff', rough=0.9, tex=tex_plaster(), tile=3.0)
+    M.add('blackP', '#22201E', rough=0.6)
+    M.add('slit', '#0E0C0C', rough=1.0)
+    M.add('shachi', '#E8B84A', rough=0.3, metal=1.0)
+
+
+def castle_wall(P, e, D, H):
+    """one edge's wall, in parcel-sized pieces; local frame: s along the edge, n inward"""
+    horiz = e['z0'] == e['z1']
+    a, b = (e['x0'], e['x1']) if horiz else (e['z0'], e['z1'])
+    nx, nz = e['nx'], e['nz']
+
+    def W(sv, y, n):
+        return (sv + 0 * n, y, e['z0'] + nz * n) if horiz else (e['x0'] + nx * n, y, sv)
+    # extend into a reflex corner so neighbouring walls meet
+    def ext(sv, sgn):
+        p = W(sv + sgn * 0.5, 0, -0.5)          # past the end, just outside the line: owned only at a reflex corner
+        return D if L.owned(p[0], p[2]) else 0.0
+    a2, b2 = a - ext(a, -1), b + ext(b, 1)
+    cuts = sorted(set([a2, b2] + [k * 16.0 for k in range(-4, 8) if a2 < k * 16 < b2]))
+    prof = [(0.0, D)]
+    for k in range(1, 7):
+        y = H * k / 6
+        prof.append((y, 0.75 + (D - 0.75) * (1 - y / H) ** 1.8))
+    for s0, s1 in zip(cuts, cuts[1:]):
+        if s1 - s0 < 0.05:
+            continue
+        m = W((s0 + s1) / 2, 0, D / 2)
+        B = P.at(m[0], m[2])
+
+        def q(p0, p1, p2, p3, mat, uvs=None):
+            B.faces(B.a(mat), [W(*p0), W(*p1), W(*p2), W(*p3)], [[0, 1, 2, 3], [3, 2, 1, 0]], uvs=uvs)
+        # the curved stone face
+        for (y0, n0), (y1, n1) in zip(prof, prof[1:]):
+            uv = [(s0 / 3.2, y0 / 3.2), (s1 / 3.2, y0 / 3.2), (s1 / 3.2, y1 / 3.2), (s0 / 3.2, y1 / 3.2)]
+            q((s0, y0, n0), (s1, y0, n0), (s1, y1, n1), (s0, y1, n1), 'ishigaki', uv * 2 if False else None)
+        q((s0, H, 0.03), (s1, H, 0.03), (s1, H, 0.75), (s0, H, 0.75), 'stone')
+        # dobei: plaster wall with a black base band and arrow slits
+        lo, hi = 0.2, 0.62
+        q((s0, H, hi), (s1, H, hi), (s1, H + 2.5, hi), (s0, H + 2.5, hi), 'dobei')
+        q((s0, H + 0.01, hi + 0.01), (s1, H + 0.01, hi + 0.01), (s1, H + 0.75, hi + 0.01), (s0, H + 0.75, hi + 0.01), 'blackP')
+        q((s0, H + 2.5, lo), (s1, H + 2.5, lo), (s1, H + 2.5, hi), (s0, H + 2.5, hi), 'dobei')
+        sv = math.ceil(s0 / 2.2) * 2.2 + 1.1
+        k = 0
+        while sv < s1 - 0.4:
+            if sv - 0.3 > s0:
+                if k % 2:
+                    q((sv - 0.22, H + 1.3, hi + 0.02), (sv + 0.22, H + 1.3, hi + 0.02), (sv + 0.22, H + 1.74, hi + 0.02), (sv - 0.22, H + 1.74, hi + 0.02), 'slit')
+                else:
+                    B.faces(B.a('slit'), [W(sv - 0.26, H + 1.3, hi + 0.02), W(sv + 0.26, H + 1.3, hi + 0.02), W(sv, H + 1.78, hi + 0.02)], [[0, 1, 2], [2, 1, 0]])
+            sv += 2.2
+            k += 1
+        # the tiled roof: ridge over the wall, eave reaching inward
+        ry = H + 3.05
+        q((s0, ry, 0.41), (s1, ry, 0.41), (s1, H + 2.45, 1.35), (s0, H + 2.45, 1.35), 'rooftile')
+        q((s0, ry, 0.41), (s1, ry, 0.41), (s1, H + 2.7, 0.03), (s0, H + 2.7, 0.03), 'rooftile')
+        p0, p1 = W(s0, ry - 0.05, 0.25), W(s1, ry + 0.22, 0.57)
+        B.box2(min(p0[0], p1[0]), p0[1], min(p0[2], p1[2]), max(p0[0], p1[0]), p1[1], max(p0[2], p1[2]), 'rooftile')
+        p0, p1 = W(s0, H + 2.38, 1.3), W(s1, H + 2.48, 1.4)
+        B.box2(min(p0[0], p1[0]), p0[1], min(p0[2], p1[2]), max(p0[0], p1[0]), p1[1], max(p0[2], p1[2]), 'blackP')
+
+
+def hip_roof(B, cx, cz, y, w0, w1, h, m):
+    """a square hip roof from half-width w0 (eave) up to w1 at height h"""
+    a = [(cx - w0, y, cz - w0), (cx + w0, y, cz - w0), (cx + w0, y, cz + w0), (cx - w0, y, cz + w0)]
+    b = [(cx - w1, y + h, cz - w1), (cx + w1, y + h, cz - w1), (cx + w1, y + h, cz + w1), (cx - w1, y + h, cz + w1)]
+    vs = a + b
+    fs = [[0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7], [4, 5, 6, 7]]
+    B.faces(B.a(m), vs, fs + [f[::-1] for f in fs])
+
+
+def yagura(B, x0, z0, x1, z1, H):
+    cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
+    hw = (x1 - x0) / 2
+    frustum(B, cx, 0, cz, hw * 2 - 0.02, hw * 2 - 0.02, hw * 2 - 1.4, hw * 2 - 1.4, H + 0.6, 'ishigaki')
+    y = H + 0.6
+    f1 = hw - 0.9
+    B.box(cx, y + 1.6, cz, f1 * 2, 3.2, f1 * 2, 'dobei')
+    B.box(cx, y + 0.4, cz, f1 * 2 + 0.04, 0.8, f1 * 2 + 0.04, 'blackP')
+    for (dx, dz) in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        for k in (-1, 1):
+            px, pz = cx + dx * (f1 + 0.02) + dz * k * 1.2, cz + dz * (f1 + 0.02) + dx * k * 1.2
+            B.box(px, y + 2.0, pz, 0.9 if dz else 0.06, 0.9, 0.06 if dz else 0.9, 'slit')
+    hip_roof(B, cx, cz, y + 3.2, hw - 0.05, f1 - 0.9, 1.3, 'rooftile')
+    y2 = y + 4.5
+    f2 = f1 - 1.0
+    B.box(cx, y2 + 1.25, cz, f2 * 2, 2.5, f2 * 2, 'dobei')
+    for (dx, dz) in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        B.box(cx + dx * (f2 + 0.02), y2 + 1.5, cz + dz * (f2 + 0.02), 1.4 if dz else 0.06, 0.8, 0.06 if dz else 1.4, 'slit')
+    hip_roof(B, cx, cz, y2 + 2.5, f2 + 1.0, 0.25, 2.0, 'rooftile')
+    B.box(cx, y2 + 4.55, cz, 1.6, 0.18, 0.3, 'rooftile')
+    for k in (-1, 1):
+        B.box(cx + k * 0.75, y2 + 4.85, cz, 0.18, 0.45, 0.14, 'shachi')
+
+
+def build_castle():
+    print('castle')
+    M = scene()
+    common_mats(M)
+    castle_mats(M)
+    P = PB(M)
+    for e in L.EDGES:
+        castle_wall(P, e, L.CASTLE_D, L.CASTLE_H)
+    for (x0, z0, x1, z1) in L.TOWERS:
+        yagura(P.at((x0 + x1) / 2, (z0 + z1) / 2), x0, z0, x1, z1, L.CASTLE_H)
+    P.emit('castle')
+    finish('castle')
+
+
 def build_walls():
     print('walls')
     M = scene()
-    unlit(M, 'backdrop', bake_backdrop())
-    unlit(M, 'sky', bake_sky())
+    import backdrop as BD
+    unlit(M, 'backdrop', save_tex('backdrop.jpg', BD.backdrop(2048, 1024, L.WALL_TOP), 92))
+    unlit(M, 'sky', save_tex('sky.jpg', BD.sky(), 90))
     for k in ('backdrop', 'sky'):
         M.m[k].use_backface_culling = True
     P = PB(M)
@@ -1329,7 +1532,7 @@ def draw_ui():
         save(im, 256, name + '.png')
 
 
-PARTS = {'swordicons': render_sword_icons, 'ui': draw_ui, 'plaza': build_plaza, 'walls': build_walls, 'buildings': build_buildings, 'debris': build_debris, 'swords': build_swords, 'fx': build_fx, 'portal': build_portal}
+PARTS = {'swordicons': render_sword_icons, 'ui': draw_ui, 'plaza': build_plaza, 'walls': build_walls, 'buildings': build_buildings, 'debris': build_debris, 'swords': build_swords, 'fx': build_fx, 'portal': build_portal, 'castle': build_castle}
 
 if __name__ == '__main__':
     L.write_ts()

@@ -16,7 +16,10 @@ export function setupSfx() {
   }
   const music = engine.addEntity()
   Transform.create(music)
-  AudioSource.create(music, { audioClipUrl: 'sounds/s_music.mp3', playing: true, loop: true, volume: 0.3, global: true })
+  AudioSource.create(music, { audioClipUrl: 'sounds/s_music.mp3', playing: true, loop: true, volume: 0.28, global: true })
+  const amb = engine.addEntity()
+  Transform.create(amb)
+  AudioSource.create(amb, { audioClipUrl: 'sounds/s_amb.mp3', playing: true, loop: true, volume: 0.35, global: true })
   engine.addSystem((dt) => {
     clock += dt
   })

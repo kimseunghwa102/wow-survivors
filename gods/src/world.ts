@@ -45,6 +45,9 @@ export function buildWorld() {
   SkyboxTime.createOrReplace(engine.RootEntity, { fixedTime: 43200 })
   const plaza = ent(undefined, V(0, 0, 0))
   GltfContainer.create(plaza, { src: 'models/plaza.glb', visibleMeshesCollisionMask: PHYS, invisibleMeshesCollisionMask: PHYS })
+  const castle = ent(undefined, V(0, 0, 0))
+  GltfContainer.create(castle, { src: 'models/castle.glb', visibleMeshesCollisionMask: PHYS, invisibleMeshesCollisionMask: PHYS })
+  petals()
   const walls = ent(undefined, V(0, 0, 0))
   GltfContainer.create(walls, { src: 'models/walls.glb', visibleMeshesCollisionMask: PHYS, invisibleMeshesCollisionMask: 0 })
   text(V(ARENA.x, 0.08, ARENA.z - LAYOUT.arenaR - 1.2), 'WOW BUILDING BREAKER', 1.4, '#FFE9A8', { outline: '#3A2400' })
@@ -64,4 +67,40 @@ export function buildWorld() {
   })
   langTexts.push({ e: text(V(px, 6.2, pz), '', 1.2, '#E8C8FF', { billboard: true, outline: '#14001E' }), fn: () => t('portal') })
   refreshTexts()
+}
+
+const CELLSET = new Set((LAYOUT.cells as unknown as number[][]).map((c) => `${c[0]},${c[1]}`))
+const inside = (x: number, z: number) => CELLSET.has(`${Math.floor(x / 16)},${Math.floor(z / 16)}`) && x % 16 > 0.3 && x % 16 < 15.7 && ((z % 16) + 16) % 16 > 0.3 && ((z % 16) + 16) % 16 < 15.7
+// sakura petals drifting down around the arena
+function petals() {
+  type P = { e: Entity; x: number; y: number; z: number; vx: number; vz: number; ph: number; spin: number }
+  const ps: P[] = []
+  const reset = (p: P, top: boolean) => {
+    const a = Math.random() * Math.PI * 2
+    const r = 4 + Math.random() * 22
+    p.x = ARENA.x + Math.cos(a) * r
+    p.z = ARENA.z + Math.sin(a) * r
+    p.y = top ? 9 + Math.random() * 6 : Math.random() * 14
+    p.vx = 0.35 + Math.random() * 0.3
+    p.vz = (Math.random() - 0.5) * 0.4
+    p.ph = Math.random() * 6.28
+  }
+  for (let i = 0; i < 36; i++) {
+    const p: P = { e: ent('models/petal.glb', HIDE, Quaternion.Identity(), V(1, 1, 1)), x: 0, y: 0, z: 0, vx: 0, vz: 0, ph: 0, spin: 60 + Math.random() * 120 }
+    reset(p, false)
+    ps.push(p)
+  }
+  let t = 0
+  engine.addSystem((dt) => {
+    t += dt
+    for (const p of ps) {
+      p.y -= dt * (0.55 + 0.25 * Math.sin(t * 1.3 + p.ph))
+      p.x += dt * (p.vx + 0.4 * Math.sin(t * 0.9 + p.ph))
+      p.z += dt * (p.vz + 0.3 * Math.cos(t * 0.7 + p.ph))
+      if (p.y < 0.05 || Math.hypot(p.x - ARENA.x, p.z - ARENA.z) > 28 || !inside(p.x, p.z)) reset(p, true)
+      const tr = Transform.getMutable(p.e)
+      tr.position = V(p.x, p.y, p.z)
+      tr.rotation = Quaternion.fromEulerDegrees(t * p.spin + p.ph * 50, t * p.spin * 0.7, p.ph * 30)
+    }
+  })
 }

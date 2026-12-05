@@ -93,14 +93,35 @@ def arena_d(x, z):
 
 # rows of machiya (town houses) along the walls: x0, z0, x1, z1 of the row's footprint, the side the shop fronts face
 ROWS = [
-    (0.4, 1.0, 6.4, 46.5, 'e'),       # the west street, fronts face east onto the road
-    (2.0, 73.6, 63.6, 79.6, 's'),     # the north row, fronts face south onto the garden
-    (49.0, -31.6, 79.6, -25.6, 'n'),  # the south-east row
-    (73.6, 0.4, 79.6, 15.6, 'w'),     # the east corner
-    (17.4, -15.6, 23.4, 15.0, 'w'),   # the south-west block, fronts face the street
+    (2.2, 2.0, 8.0, 46.5, 'e'),       # the west street, fronts face east onto the road
+    (2.0, 72.0, 62.0, 78.0, 's'),     # the north row, fronts face south onto the garden
+    (49.0, -30.0, 78.0, -24.0, 'n'),  # the south-east row
+    (72.0, 2.0, 78.0, 14.0, 'w'),     # the east corner
+    (18.2, -14.0, 24.0, 14.0, 'e'),   # the south-west block
 ]
-ROAD = (7.2, 15.4, 0.3, 47.0)          # the west street's asphalt: x0, x1, z0, z1
-POLES = [(7.6, z) for z in (4.0, 14.0, 24.0, 34.0, 44.0)] + [(x, 72.6) for x in (10.0, 26.0, 42.0, 58.0)]
+ROAD = (9.2, 13.9, 0.3, 47.0)          # the west street's asphalt: x0, x1, z0, z1
+POLES = [(13.5, z) for z in (4.0, 14.0, 24.0, 34.0, 44.0)] + [(x, 70.6) for x in (10.0, 26.0, 42.0, 58.0)]
+
+# the castle wall (ishigaki stone + white dobei + tile roof) along every edge, D deep; yagura towers on the outer corners
+CASTLE_D = 1.9
+CASTLE_H = 8.0          # the stone
+TOWER = 6.4             # tower footprint (square) at convex corners
+_pts = {}
+for e in EDGES:
+    for p in ((e['x0'], e['z0']), (e['x1'], e['z1'])):
+        _pts.setdefault(p, []).append(e)
+TOWERS = []
+for (vx, vz), es in sorted(_pts.items()):
+    if len(es) != 2 or es[0]['nx'] == es[1]['nx']:
+        continue
+    nx = es[0]['nx'] + es[1]['nx']
+    nz = es[0]['nz'] + es[1]['nz']
+    # a convex corner: the inward quadrant is owned, and the opposite three are not all owned
+    if owned(vx + nx * 0.5, vz + nz * 0.5) and not owned(vx + nx * 0.5, vz - nz * 0.5) and not owned(vx - nx * 0.5, vz + nz * 0.5):
+        x0, x1 = sorted((vx, vx + nx * TOWER))
+        z0, z1 = sorted((vz, vz + nz * TOWER))
+        if all(owned(x, z) for x in (x0 + 0.1, x1 - 0.1) for z in (z0 + 0.1, z1 - 0.1)) and arena_d((x0 + x1) / 2, (z0 + z1) / 2) > ARENA_R + 6:
+            TOWERS.append((x0, z0, x1, z1))
 HOUSES = [(0.5 * (r[0] + r[2]), 0.5 * (r[1] + r[3]), r[2] - r[0], r[3] - r[1], 0, 0) for r in ROWS]   # footprints (for keeping trees out)
 HOUSES0 = HOUSES
 
@@ -137,7 +158,7 @@ POND = (46.0, 60.0, 5.0)
 GATE = (48.0, -19.5)
 
 
-SAKURA = [t for t in SAKURA if not (ROAD[0] - 2.5 < t[0] < ROAD[1] + 2.5 and t[1] < ROAD[3] + 2)]
+SAKURA = [t for t in SAKURA if not (ROAD[0] - 4.5 < t[0] < ROAD[1] + 2.5 and t[1] < ROAD[3] + 2) and edge_dist(t[0], t[1]) > CASTLE_D + 1.2 * t[2]]
 
 
 def write_ts():
