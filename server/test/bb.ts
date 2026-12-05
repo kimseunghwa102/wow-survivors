@@ -3,7 +3,7 @@ import { newDb } from 'pg-mem'
 import type { AddressInfo } from 'net'
 import { createApp, devAuth } from '../src/app'
 import { migrate, getOrCreate } from '../src/db'
-import { start, reward, buy, swordPrice, floorGold, buildingGold, bbTop } from '../src/bb'
+import { start, reward, buy, swordPrice, floorGold, buildingGold, bbTop, knockout } from '../src/bb'
 
 const assert = (c: any, m: string) => {
   if (!c) throw new Error('FAIL: ' + m)
@@ -50,6 +50,20 @@ async function main() {
   await post('/api/bb/start', { name: 'Eve' })
   const rw = await post('/api/bb/reward', { name: 'Eve', floors: 1, buildings: 0, stage: 1 })
   assert(rw.status === 200 && rw.json.gold === floorGold(1) && rw.json.bank === floorGold(1), 'reward route')
+  // duels: 5 % of the loser's gold to the winner, once per 20 s
+  const L = '0x' + 'c3'.repeat(20)
+  const Wn = '0x' + 'd4'.repeat(20)
+  await getOrCreate(db, L, 'Loser', false)
+  await getOrCreate(db, Wn, 'Winner', false)
+  await db.query('UPDATE players SET bank = 1000000 WHERE address = $1', [L])
+  await db.query('UPDATE players SET bank = 0 WHERE address = $1', [Wn])
+  const k1 = await knockout(db, L, Wn, 1_000_000)
+  assert(k1.ok && k1.lost === 50000, `ko takes 5% (${k1.lost})`)
+  const k2 = await knockout(db, L, Wn, 1_005_000)
+  assert(k2.lost === 0, 'ko cooldown')
+  const wb = (await db.query('SELECT bank FROM players WHERE address = $1', [Wn])).rows[0]
+  assert(Number(wb.bank) === 50000, 'winner gets the gold')
+  assert(!(await knockout(db, L, L, 2_000_000)).ok, 'no self ko')
   const by = await post('/api/bb/buy', { name: 'Eve', sword: 1 })
   assert(by.status === 400 && /not enough gold/.test(by.json.error), 'buy route needs gold')
   server.close()

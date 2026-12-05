@@ -18,6 +18,8 @@ export const enter = (name: string) => call('/api/bb/enter', { name }) as Promis
 export const start = (name: string) => call('/api/bb/start', { name }) as Promise<Me>
 export const reward = (name: string, r: { floors: number; buildings: number; stage: number }) => call('/api/bb/reward', { name, ...r }) as Promise<Me>
 export const buy = (name: string, sword: number) => call('/api/bb/buy', { name, sword }) as Promise<Me>
+export const ko = (name: string, winner: string) => call('/api/bb/ko', { name, winner }) as Promise<Me & { lost?: number }>
+export const me = (name: string) => call('/api/bb/me', { name }) as Promise<Me>
 export async function pingServer() {
   try {
     await fetch(API_URL + '/api/health')

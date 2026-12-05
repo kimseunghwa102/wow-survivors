@@ -313,10 +313,47 @@ function HowTo() {
   )
 }
 
+// ───────────────────────── outside the ring: duel energy, the way to the ring, KO toasts ─────────────────────────
+function Outside() {
+  if (G.playing || G.langOpen || G.rulesOpen) return null
+  const hpCol = G.hp > 50 ? GREEN : G.hp > 25 ? GOLD : RED
+  return (
+    <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 0, left: 0 }, width: '100%', height: '100%' }}>
+      {G.guideDir >= 0 ? (
+        <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 70 }, width: '100%', flexDirection: 'column', alignItems: 'center' }}>
+          <UiEntity uiTransform={{ width: 92, height: 92 }} uiBackground={IMG(`images/arrow_${G.guideDir}.png`)} />
+          <UiEntity uiTransform={{ padding: { left: 14, right: 14, top: 2, bottom: 2 } }} uiBackground={{ color: C('#000000', 0.5) }}>
+            <Label value={`<b>${t('toRing', { d: G.guideDist })}</b>`} fontSize={20} color={GOLD} uiTransform={{ height: 28 }} />
+          </UiEntity>
+        </UiEntity>
+      ) : null}
+      <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 312, right: 10 }, width: 300, flexDirection: 'column', alignItems: 'center' }}>
+        {!G.inRing ? (
+          <UiEntity uiTransform={{ width: 300, flexDirection: 'column', alignItems: 'center', padding: 6 }} uiBackground={{ color: C(G.hpFlash > 0 ? '#5A0000' : '#000000', 0.55) }}>
+            <Label value={`<b>${t('energy')}</b>  ${Math.round(G.hp)}`} fontSize={15} color={WHITE} uiTransform={{ height: 20 }} />
+            <Bar frac={G.hp / 100} color={hpCol} h={14} />
+            <Label value={t('duelZone')} fontSize={11} color={DIM} uiTransform={{ height: 30, width: 288 }} textWrap="wrap" />
+          </UiEntity>
+        ) : (
+          <Label value={t('safeRing')} fontSize={14} color={GREEN} uiTransform={{ height: 20 }} />
+        )}
+      </UiEntity>
+      {G.toastT > 0 ? (
+        <UiEntity uiTransform={{ positionType: 'absolute', position: { top: '38%' }, width: '100%', justifyContent: 'center' }}>
+          <UiEntity uiTransform={{ padding: { left: 24, right: 24, top: 8, bottom: 8 } }} uiBackground={{ color: C('#000000', 0.6) }}>
+            <Label value={`<b>${G.toast}</b>`} fontSize={30} color={GOLD} uiTransform={{ height: 40 }} />
+          </UiEntity>
+        </UiEntity>
+      ) : null}
+    </UiEntity>
+  )
+}
+
 const Ui = () => (
   <UiEntity uiTransform={{ width: '100%', height: '100%', positionType: 'absolute' }}>
     <Hud />
     <Hint />
+    <Outside />
     <MiniMap />
     <Gold />
     <Lobby />

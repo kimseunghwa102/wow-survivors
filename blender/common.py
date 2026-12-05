@@ -349,13 +349,26 @@ def make_obj(name, a, mats, m, collection=None):
     explicit = any(u is not None for _, _, u in a.f)
     bm = bmesh.new()
     bm.from_mesh(me)
+    bm.faces.ensure_lookup_table()
     if not explicit:
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    elif getattr(a, 'oriented', False):
+        # faces given with UVs keep the winding they were given; the rest are tidied as usual
+        loose = [f for f, (_, _, u) in zip(bm.faces, a.f) if u is None]
+        if loose:
+            bmesh.ops.recalc_face_normals(bm, faces=loose)
     t = mats.tile.get(m) if m else None
     if explicit:
         uv = bm.loops.layers.uv.new('UVMap')
         bm.faces.ensure_lookup_table()
         for f, (_, _, uvs) in zip(bm.faces, a.f):
+            if uvs is None and t and getattr(a, 'oriented', False):
+                n = f.normal
+                ax = max(range(3), key=lambda i: abs(n[i]))
+                for lo in f.loops:
+                    co = lo.vert.co
+                    lo[uv].uv = (co.x / t, co.y / t) if ax == 2 else (co.x / t, co.z / t) if ax == 1 else (co.y / t, co.z / t)
+                continue
             for lo, u in zip(f.loops, uvs or [(0, 0)] * len(f.loops)):
                 lo[uv].uv = u
     elif t:

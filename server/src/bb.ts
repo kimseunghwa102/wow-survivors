@@ -25,7 +25,8 @@ ALTER TABLE players ADD COLUMN IF NOT EXISTS bb_sword INTEGER NOT NULL DEFAULT 0
 ALTER TABLE players ADD COLUMN IF NOT EXISTS bb_best INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE players ADD COLUMN IF NOT EXISTS bb_floors BIGINT NOT NULL DEFAULT 0;
 ALTER TABLE players ADD COLUMN IF NOT EXISTS bb_stage INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE players ADD COLUMN IF NOT EXISTS bb_since TIMESTAMPTZ
+ALTER TABLE players ADD COLUMN IF NOT EXISTS bb_since TIMESTAMPTZ;
+ALTER TABLE players ADD COLUMN IF NOT EXISTS bb_ko_at TIMESTAMPTZ
 `
 
 const n = (v: any) => (Number.isFinite(Number(v)) ? Number(v) : 0)
@@ -80,6 +81,26 @@ export async function buy(db: Sql, address: string, k: number) {
   return { ok: true, sword: k, cost }
 }
 
+/** ninja duels: the loser's own client reports the knock-out; 5 % of the loser's gold (max 2,000,000) goes to the winner.
+ *  A player can be knocked out at most once per 20 s; a duel with yourself pays nothing. */
+export const PVP = { share: 0.05, cap: 2_000_000, cooldownSec: 20 }
+export async function knockout(db: Sql, loser: string, winner: string, now = Date.now()) {
+  winner = String(winner || '').toLowerCase()
+  if (!/^0x[0-9a-f]{40}$/.test(winner) || winner === loser) return { ok: false, error: 'bad winner', lost: 0 }
+  const p = (await db.query('SELECT bank, bb_ko_at FROM players WHERE address = $1', [loser])).rows[0]
+  const w = (await db.query('SELECT address FROM players WHERE address = $1', [winner])).rows[0]
+  if (!p || !w) return { ok: false, error: 'no profile', lost: 0 }
+  if (now - ms(p.bb_ko_at) < PVP.cooldownSec * 1000) return { ok: true, lost: 0 }
+  const bank = n(p.bank)
+  const lost = Math.max(0, Math.min(PVP.cap, Math.floor(bank * PVP.share)))
+  if (lost > 0) {
+    const up = await db.query('UPDATE players SET bank = bank - $1, bb_ko_at = $2, updated_at = NOW() WHERE address = $3 AND bank >= $1', [lost, new Date(now), loser])
+    if (!up.rowCount) return { ok: false, error: 'try again', lost: 0 }
+    await db.query('UPDATE players SET bank = bank + $1, total_gold = total_gold + $1, updated_at = NOW() WHERE address = $2', [lost, winner])
+  } else await db.query('UPDATE players SET bb_ko_at = $1 WHERE address = $2', [new Date(now), loser])
+  return { ok: true, lost }
+}
+
 type Authed = (fn: (req: Request, res: Response, a: { address: string; guest: boolean; meta: any }) => Promise<unknown>) => any
 export function bbRoutes(app: Express, db: Sql, authed: Authed, getOrCreate: (db: Sql, a: string, n: string, g: boolean) => Promise<any>) {
   const nm = (req: Request) => String(req.body?.name ?? '').replace(/[^\w .\-#]/g, '').slice(0, 32)
@@ -110,6 +131,21 @@ export function bbRoutes(app: Express, db: Sql, authed: Authed, getOrCreate: (db
     authed(async (req, res, a) => {
       await getOrCreate(db, a.address, nm(req), a.guest)
       res.json(await full(a.address, await reward(db, a.address, req.body)))
+    })
+  )
+  app.post(
+    '/api/bb/ko',
+    authed(async (req, res, a) => {
+      if (a.guest) return res.json({ ok: true, lost: 0 })
+      await getOrCreate(db, a.address, nm(req), a.guest)
+      res.json(await full(a.address, await knockout(db, a.address, String(req.body?.winner ?? ''))))
+    })
+  )
+  app.post(
+    '/api/bb/me',
+    authed(async (req, res, a) => {
+      await getOrCreate(db, a.address, nm(req), a.guest)
+      res.json({ ok: true, ...(await full(a.address)) })
     })
   )
   app.post(

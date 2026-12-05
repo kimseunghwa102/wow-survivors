@@ -92,21 +92,19 @@ function petals() {
 
 // two torii wormholes: walk into one and you step out of the other (same scene: no loading)
 const WORMS = [
-  { x: 42, z: -18, look: { x: LAYOUT.spawn[0], z: LAYOUT.spawn[1] }, s: 1.0, label: 'wormShops' },
-  { x: 11.5, z: 42, look: { x: 11.5, z: 30 }, s: 0.75, label: 'wormArena' }
+  { x: 42, z: -18, look: { x: LAYOUT.spawn[0], z: LAYOUT.spawn[1] }, s: 1.0, label: 'wormShops', model: 'worm_a' },
+  { x: 11.5, z: 42, look: { x: 11.5, z: 30 }, s: 1.0, label: 'wormArena', model: 'worm_b' }
 ]
 function wormholes() {
   const gates = WORMS.map((w) => {
     const yaw = Math.atan2(w.look.x - w.x, w.look.z - w.z) * 180 / Math.PI
     const fx = Math.sin(yaw * Math.PI / 180)
     const fz = Math.cos(yaw * Math.PI / 180)
-    const gate = ent('models/portal_gate.glb', V(w.x, 0, w.z), yawQ(yaw + 180), V(w.s, w.s, w.s))
-    const vortex = ent('models/portal_vortex.glb', V(0, 2.3, 0), Quaternion.Identity(), V(1, 1, 1), gate)
-    Tween.setRotateContinuous(vortex, Quaternion.fromEulerDegrees(0, 0, -1), 90)
-    const glow = ent('models/portal_vortex.glb', V(0, 2.3, 0.06), Quaternion.fromEulerDegrees(0, 0, 36), V(0.75, 0.75, 1), gate)
-    Tween.setRotateContinuous(glow, Quaternion.fromEulerDegrees(0, 0, 1), 140)
+    const gate = ent(`models/${w.model}.glb`, V(w.x, 0, w.z), yawQ(yaw + 180), V(w.s, w.s, w.s))
+    const swirl = ent('models/worm_swirl.glb', V(0, 1.95, -0.04), Quaternion.Identity(), V(1, 1, 1), gate)
+    Tween.setRotateContinuous(swirl, Quaternion.fromEulerDegrees(0, 0, -1), 70)
     const lbl = w.label
-    langTexts.push({ e: text(V(w.x, 6.0 * w.s, w.z), '', 1.0, '#E8C8FF', { billboard: true, outline: '#14001E' }), fn: () => t(lbl as any) })
+    langTexts.push({ e: text(V(w.x, 4.4, w.z), '', 1.0, '#E8C8FF', { billboard: true, outline: '#14001E' }), fn: () => t(lbl as any) })
     return { x: w.x, z: w.z, fx, fz, s: w.s }
   })
   let cool = 0

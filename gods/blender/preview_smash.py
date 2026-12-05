@@ -25,17 +25,18 @@ for o in bpy.data.objects:
 if os.environ.get('PORTAL'):
     px, pz = L.SPAWN[0] - 6, L.SPAWN[1] - 4
     yaw = math.degrees(math.atan2(L.SPAWN[0] - px, L.SPAWN[1] - pz)) + 180
-    place('portal_gate', (px, 0, pz), -yaw); place('portal_vortex', (px - 0.0, 2.3, pz), -yaw)
+    place('worm_a', (px, 0, pz), -yaw); place('worm_swirl', (px, 0.2 + 1.75, pz), -yaw)
 t = int(sys.argv[sys.argv.index('--') + 1]) if '--' in sys.argv else 0
 y = float(sys.argv[sys.argv.index('--') + 2]) if '--' in sys.argv else 6.0
 for k, h in enumerate(B[t]['floors']):
     place(f'b{t}_{k}', (L.ARENA[0], y, L.ARENA[1])); y += h
 w = bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True
-w.node_tree.nodes['Background'].inputs['Color'].default_value = (0.5, 0.7, 1.0, 1); w.node_tree.nodes['Background'].inputs['Strength'].default_value = 0.8
+w.node_tree.nodes['Background'].inputs['Color'].default_value = (0.5, 0.7, 1.0, 1); w.node_tree.nodes['Background'].inputs['Strength'].default_value = float(os.environ.get('SKY', '0.8'))
 sun = bpy.data.objects.new('sun', bpy.data.lights.new('sun', 'SUN')); sun.data.energy = 4; sc.collection.objects.link(sun); sun.rotation_euler = (0.6, 0.2, 2.2)
 cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); sc.collection.objects.link(cam); sc.camera = cam; cam.data.lens = 18
 from mathutils import Vector
 eye, look = tuple(map(float, os.environ.get('EYE','48,2,-16').split(','))), tuple(map(float, os.environ.get('LOOK','48,16,0').split(',')))
 cam.location = Vector(C.to_b(eye)); cam.rotation_euler = (Vector(C.to_b(look)) - cam.location).to_track_quat('-Z', 'Y').to_euler()
-sc.render.engine = 'CYCLES'; sc.cycles.samples = 24; sc.render.resolution_x, sc.render.resolution_y = 900, 560
-sc.render.filepath = os.path.join(HERE, f'smash_{t}.png'); bpy.ops.render.render(write_still=True)
+sc.render.engine = 'CYCLES'; sc.cycles.samples = int(os.environ.get('SAMPLES', '24')); sc.render.resolution_x, sc.render.resolution_y = map(int, os.environ.get('RES', '900x560').split('x'))
+cam.data.lens = float(os.environ.get('LENS', '18'))
+sc.render.filepath = os.environ.get('OUT') or os.path.join(HERE, f'smash_{t}.png'); bpy.ops.render.render(write_still=True)

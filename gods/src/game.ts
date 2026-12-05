@@ -3,11 +3,13 @@
 // If it lands you lose a heart. Smash it completely for a bonus; the next one is tougher and faster.
 import {
   engine, Entity, Transform, GltfContainer, Tween, EasingFunction, inputSystem, InputAction, PointerEventType, AvatarAttach,
-  AvatarAnchorPointType, AvatarLocomotionSettings, Animator, AvatarModifierArea, AvatarModifierType, executeTask, MainCamera, VirtualCamera, MeshCollider, ColliderLayer, MeshRenderer, Material, MaterialTransparencyMode, PlayerIdentityData,
+  AvatarAnchorPointType, AvatarLocomotionSettings, Billboard, BillboardMode, TweenSequence, TweenLoop, executeTask, MainCamera, VirtualCamera, MeshCollider, ColliderLayer, MeshRenderer, Material, MaterialTransparencyMode, PlayerIdentityData,
   TextShape
 } from '@dcl/sdk/ecs'
 import { Vector3, Quaternion, Color4 } from '@dcl/sdk/math'
 import { getPlayer } from '@dcl/sdk/players'
+import { MessageBus } from '@dcl/sdk/message-bus'
+import { movePlayerTo } from '~system/RestrictedActions'
 import { swordStats, swordPrice, floorGold, buildingGold, floorHp, JUMP, GUARDS, BB, fmt } from './defs'
 import * as api from './api'
 import type { Top } from './api'
@@ -52,7 +54,17 @@ export const G = {
   bannerT: 0,
   msg: '',
   busy: false,
-  results: null as null | { stage: number; floors: number; gold: number; score: number }
+  results: null as null | { stage: number; floors: number; gold: number; score: number },
+  hp: 100,            // duel energy outside the ring
+  hpFlash: 0,
+  guideDir: -1,       // 0..7: which way the arena is on screen (0 = straight ahead, clockwise); -1 = hidden
+  guideDist: 0,
+  toast: '',
+  toastT: 0
+}
+export function toast(s: string, sec = 2.6) {
+  G.toast = s
+  G.toastT = sec
 }
 export function banner(s: string, sec = 2.2) {
   G.banner = s
@@ -299,87 +311,13 @@ function floatText(p: Vector3, s: string) {
   later(1.15, () => (Transform.getMutable(e).position = HIDE))
 }
 
-// ───────────────────────── ninjas ─────────────────────────
-// every avatar on the estate is hidden and a ninja puppet (with your sword in hand) is attached in its place;
-// its clip follows how that avatar moves: Idle / Run (the ninja run) / Jump / Slash
-type Ninja = { e: Entity; src: Entity | null; tier: number; state: string; px: number; py: number; pz: number; vy: number; air: number; slashT: number; init: boolean }
-let me: Ninja | null = null
-const npcs = new Map<string, Ninja>()
-const CLIPS = ['Idle', 'Run', 'Jump', 'Slash']
-function setNinjaModel(n: Ninja, tier: number) {
-  n.tier = tier
-  GltfContainer.createOrReplace(n.e, { src: `models/ninja_${tier}.glb`, visibleMeshesCollisionMask: 0, invisibleMeshesCollisionMask: 0 })
-  Animator.createOrReplace(n.e, { states: CLIPS.map((c) => ({ clip: c, playing: c === 'Idle', loop: c !== 'Slash', speed: c === 'Run' ? 1.5 : c === 'Slash' ? 2.2 : 1 })) })
-  n.state = 'Idle'
-}
-function makeNinja(avatarId: string | undefined, tier: number): Ninja {
-  const e = engine.addEntity()
-  Transform.create(e)
-  AvatarAttach.create(e, avatarId ? { avatarId, anchorPointId: AvatarAnchorPointType.AAPT_POSITION } : { anchorPointId: AvatarAnchorPointType.AAPT_POSITION })
-  const n: Ninja = { e, src: null, tier, state: '', px: 0, py: 0, pz: 0, vy: 0, air: 0, slashT: 0, init: false }
-  setNinjaModel(n, tier)
-  return n
-}
-function animate(n: Ninja, p: Vector3, dt: number) {
-  if (!n.init) {
-    n.px = p.x
-    n.py = p.y
-    n.pz = p.z
-    n.init = true
-    return
-  }
-  const d = Math.max(dt, 0.001)
-  const hs = Math.hypot(p.x - n.px, p.z - n.pz) / d
-  const vy = (p.y - n.py) / d
-  n.vy += (vy - n.vy) * Math.min(1, dt * 12)
-  n.air = Math.abs(n.vy) > 1.2 ? n.air + dt : 0
-  n.px = p.x
-  n.py = p.y
-  n.pz = p.z
-  n.slashT = Math.max(0, n.slashT - dt)
-  const want = n.slashT > 0 ? 'Slash' : n.air > 0.12 ? 'Jump' : hs > 1.5 ? 'Run' : 'Idle'
-  if (want !== n.state) {
-    n.state = want
-    Animator.playSingleAnimation(n.e, want, true)
-  }
-}
-function setupNinjas() {
-  // hide the real avatars on every parcel of the estate
-  for (const c of LAYOUT.cells as unknown as number[][]) {
-    const a = ent(undefined, V(c[0] * 16 + 8, 50, c[1] * 16 + 8))
-    AvatarModifierArea.create(a, { area: V(16, 100, 16), modifiers: [AvatarModifierType.AMT_HIDE_AVATARS], excludeIds: [] })
-  }
-  me = makeNinja(undefined, Math.max(0, G.sword))
-  engine.addSystem((dt) => {
-    const tr = Transform.getOrNull(engine.PlayerEntity)
-    if (me && tr) animate(me, tr.position, dt)
-    const seen = new Set<string>()
-    for (const [e, id, tr2] of engine.getEntitiesWith(PlayerIdentityData, Transform)) {
-      if (e === engine.PlayerEntity) continue
-      const key = id.address.toLowerCase()
-      seen.add(key)
-      let n = npcs.get(key)
-      if (!n) {
-        n = makeNinja(id.address, 0)
-        npcs.set(key, n)
-      }
-      animate(n, tr2.position, dt)
-    }
-    for (const [k, n] of npcs) {
-      if (!seen.has(k)) {
-        engine.removeEntity(n.e)
-        npcs.delete(k)
-      }
-    }
-  })
-}
-
 // ───────────────────────── the player ─────────────────────────
+let swordModel: Entity
 let swordTier = -1
 function setSword(tier: number) {
   if (tier === swordTier) return
   swordTier = tier
-  if (me) setNinjaModel(me, tier)
+  GltfContainer.createOrReplace(swordModel, { src: `models/sword_${tier}.glb`, visibleMeshesCollisionMask: 0, invisibleMeshesCollisionMask: 0 })
 }
 function applyStats() {
   S = swordStats(G.sword)
@@ -412,7 +350,6 @@ export function slash() {
   }
   queued = false
   cool = S.cooldown
-  if (me) me.slashT = 0.42
   const p = playerPos()
   const head = p.y + 1.8
   slashFx(V(p.x, head + 0.6, p.z))
@@ -617,6 +554,8 @@ export function buySword(k: number) {
 
 // ───────────────────────── the loop ─────────────────────────
 function step(dt: number) {
+  duelStep(dt)
+  guide(dt)
   for (let i = timers.length - 1; i >= 0; i--) {
     timers[i].t -= dt
     if (timers[i].t <= 0) {
@@ -637,10 +576,14 @@ function step(dt: number) {
   if (!G.langOpen && !G.rulesOpen && !G.shopOpen) {
     if (inputSystem.isTriggered(InputAction.IA_PRIMARY, PointerEventType.PET_DOWN)) {
       if (G.playing) slash()
-      else startGame()
+      else if (G.inRing) startGame()
+      else duelStrike()
     }
-    // left click / tap slashes too while playing
-    if (G.playing && inputSystem.isTriggered(InputAction.IA_POINTER, PointerEventType.PET_DOWN)) slash()
+    // left click / tap slashes too
+    if (inputSystem.isTriggered(InputAction.IA_POINTER, PointerEventType.PET_DOWN)) {
+      if (G.playing) slash()
+      else if (!G.inRing) duelStrike()
+    }
   }
   const fKey = inputSystem.isPressed(InputAction.IA_SECONDARY)
   if (fKey) G.guarding = true
@@ -701,10 +644,199 @@ async function connect() {
   }
 }
 
+
+// ───────────────────────── ninja duels (outside the ring) ─────────────────────────
+// E / click near another player outside the ring strikes them. Everyone has 100 energy, shown above the head.
+// Energy 0 = knocked out: you respawn at the gate and 5 % of your gold (max 2M) goes to the winner (checked by the server).
+const bus = new MessageBus()
+type Bar = { root: Entity; fg: Entity; hp: number; seen: number }
+const bars = new Map<string, Bar>()
+let duelCool = 0
+let lastHit = 99
+let hpSent = 0
+let koBusy = false
+const RING = () => LAYOUT.arenaR + 0.5
+const inRingAt = (x: number, z: number) => Math.hypot(x - ARENA.x, z - ARENA.z) < RING()
+function bar(id: string, mine: boolean) {
+  let b = bars.get(id)
+  if (b) return b
+  const root = engine.addEntity()
+  Transform.create(root)
+  AvatarAttach.create(root, mine ? { anchorPointId: AvatarAnchorPointType.AAPT_NAME_TAG } : { avatarId: id, anchorPointId: AvatarAnchorPointType.AAPT_NAME_TAG })
+  const holder = ent(undefined, V(0, 0.42, 0), Quaternion.Identity(), V(1, 1, 1), root)
+  Billboard.create(holder, { billboardMode: BillboardMode.BM_Y })
+  const bg = ent(undefined, V(0, 0, 0.004), Quaternion.Identity(), V(0.9, 0.11, 1), holder)
+  MeshRenderer.setPlane(bg)
+  Material.setBasicMaterial(bg, { diffuseColor: Color4.create(0.15, 0.02, 0.02, 1) })
+  const fg = ent(undefined, V(0, 0, -0.004), Quaternion.Identity(), V(0.86, 0.075, 1), holder)
+  MeshRenderer.setPlane(fg)
+  Material.setBasicMaterial(fg, { diffuseColor: Color4.create(0.3, 0.95, 0.35, 1) })
+  b = { root, fg, hp: 100, seen: 0 }
+  bars.set(id, b)
+  return b
+}
+function setBar(b: Bar, hp: number) {
+  b.hp = hp
+  const f = clamp(hp / 100, 0, 1)
+  const tr = Transform.getMutable(b.fg)
+  tr.scale = V(Math.max(0.001, 0.86 * f), 0.075, 1)
+  tr.position = V(-0.43 * (1 - f), 0, -0.004)
+  Material.setBasicMaterial(b.fg, { diffuseColor: f > 0.5 ? Color4.create(0.3, 0.95, 0.35, 1) : f > 0.25 ? Color4.create(1, 0.8, 0.2, 1) : Color4.create(1, 0.25, 0.2, 1) })
+}
+function playersNear() {
+  const out: { id: string; x: number; y: number; z: number }[] = []
+  for (const [e, idd, tr] of engine.getEntitiesWith(PlayerIdentityData, Transform)) {
+    if (e === engine.PlayerEntity) continue
+    out.push({ id: idd.address.toLowerCase(), x: tr.position.x, y: tr.position.y, z: tr.position.z })
+  }
+  return out
+}
+function duelStrike() {
+  if (G.playing || duelCool > 0 || G.langOpen || G.rulesOpen || G.shopOpen) return
+  duelCool = Math.max(0.25, S.cooldown * 2)
+  const p = playerPos()
+  slashFx(V(p.x, p.y + 1.3, p.z))
+  play('s_slash', rnd(0.9, 1.1))
+  if (inRingAt(p.x, p.z)) return
+  let best: { id: string; d: number } | null = null
+  for (const o of playersNear()) {
+    if (inRingAt(o.x, o.z)) continue
+    const d = Math.hypot(o.x - p.x, o.z - p.z)
+    if (d < 2.8 && Math.abs(o.y - p.y) < 2.2 && (!best || d < best.d)) best = { id: o.id, d }
+  }
+  if (!best || !G.id) return
+  const dmg = Math.round(8 + 1.5 * G.sword)
+  bus.emit('bb_hit', { from: G.id, to: best.id, dmg })
+  spark(V(p.x, p.y + 1.4, p.z))
+  play('s_crack', rnd(0.9, 1.1))
+}
+function onHit(m: any) {
+  if (!G.id || String(m?.to) !== G.id || G.playing || koBusy) return
+  const p = playerPos()
+  if (inRingAt(p.x, p.z)) return
+  const from = String(m.from || '').toLowerCase()
+  const a = playersNear().find((o) => o.id === from)
+  if (!a || Math.hypot(a.x - p.x, a.z - p.z) > 4 || inRingAt(a.x, a.z)) return
+  const dmg = clamp(Number(m.dmg) || 0, 0, 40)
+  G.hp = Math.max(0, G.hp - dmg)
+  G.hpFlash = 0.35
+  lastHit = 0
+  play('s_crack', 0.8)
+  setBar(bar(G.id, true), G.hp)
+  bus.emit('bb_hp', { id: G.id, hp: G.hp })
+  if (G.hp <= 0) knockedOut(from)
+}
+function knockedOut(by: string) {
+  koBusy = true
+  play('s_down')
+  let who = 'ninja'
+  try {
+    who = getPlayer({ userId: by })?.name || who
+  } catch {}
+  toast(t('koYou', { n: who }), 3)
+  void movePlayerTo({ newRelativePosition: V(LAYOUT.spawn[0], 0.3, LAYOUT.spawn[1]), cameraTarget: V(ARENA.x, 2, ARENA.z) })
+  executeTask(async () => {
+    let lost = 0
+    try {
+      if (G.online && !G.guest) {
+        const r: any = await api.ko(G.name, by)
+        lost = Number(r?.lost) || 0
+        if (typeof r?.bank === 'number') G.bank = r.bank
+      }
+    } catch {}
+    bus.emit('bb_ko', { victim: G.id, killer: by, lost })
+    if (lost > 0) toast(t('koLost', { g: fmt(lost) }), 3)
+    G.hp = 100
+    setBar(bar(G.id, true), 100)
+    bus.emit('bb_hp', { id: G.id, hp: 100 })
+    koBusy = false
+  })
+}
+function onKo(m: any) {
+  if (!G.id || String(m?.killer) !== G.id) return
+  const lost = Number(m.lost) || 0
+  play('s_clear')
+  toast(lost > 0 ? t('koWin', { g: fmt(lost) }) : t('koWin0'), 3)
+  executeTask(async () => {
+    try {
+      const r: any = await api.me(G.name)
+      if (typeof r?.bank === 'number') G.bank = r.bank
+    } catch {}
+  })
+}
+function duelStep(dt: number) {
+  duelCool = Math.max(0, duelCool - dt)
+  G.hpFlash = Math.max(0, G.hpFlash - dt)
+  if (G.toastT > 0) G.toastT -= dt
+  lastHit += dt
+  if (!G.id) return
+  const mine = bar(G.id, true)
+  // energy comes back after 4 s without a hit
+  if (lastHit > 4 && G.hp < 100 && !koBusy) {
+    G.hp = Math.min(100, G.hp + dt * 8)
+    hpSent -= dt
+    if (hpSent <= 0 || G.hp >= 100) {
+      hpSent = 1
+      bus.emit('bb_hp', { id: G.id, hp: Math.round(G.hp) })
+    }
+  }
+  if (Math.abs(mine.hp - G.hp) > 0.5) setBar(mine, G.hp)
+  // bars for the others; forget players who left
+  const now = Date.now()
+  for (const o of playersNear()) bar(o.id, false).seen = now
+  for (const [k, b] of bars) {
+    if (k !== G.id && now - b.seen > 5000) {
+      engine.removeEntityWithChildren(b.root)
+      bars.delete(k)
+    }
+  }
+}
+
+// ───────────────────────── the way to the ring ─────────────────────────
+// a big golden arrow + beam over the ring, and a HUD arrow that turns towards it
+let arrowE: Entity
+let beamE: Entity
+function guide(dt: number) {
+  const p = playerPos()
+  const show = !G.playing && !G.inRing
+  if (arrowE) {
+    Transform.getMutable(arrowE).scale = show ? V(1, 1, 1) : V(0, 0, 0)
+    Transform.getMutable(beamE).scale = show ? V(1, 1, 1) : V(0, 0, 0)
+  }
+  if (!show) {
+    G.guideDir = -1
+    return
+  }
+  const cam = Transform.getOrNull(engine.CameraEntity)
+  const dx = ARENA.x - p.x
+  const dz = ARENA.z - p.z
+  G.guideDist = Math.round(Math.hypot(dx, dz))
+  if (!cam) return
+  const q = cam.rotation
+  // camera yaw from its quaternion (forward = +z rotated)
+  const fx = 2 * (q.x * q.z + q.w * q.y)
+  const fz = 1 - 2 * (q.x * q.x + q.y * q.y)
+  const camYaw = Math.atan2(fx, fz)
+  const bearing = Math.atan2(dx, dz)
+  let rel = (bearing - camYaw) * 180 / Math.PI
+  rel = ((rel % 360) + 360) % 360
+  G.guideDir = Math.round(rel / 45) % 8
+}
+
 export function setupGame() {
   camE = ent(undefined, V(ARENA.x, 4, ARENA.z - 18))
   lookE = ent(undefined, V(ARENA.x, 4, ARENA.z))
   VirtualCamera.create(camE, { lookAtEntity: lookE, defaultTransition: { transitionMode: VirtualCamera.Transition.Time(0.7) } })
+  arrowE = ent('models/guide_arrow.glb', V(ARENA.x, 9, ARENA.z))
+  Tween.create(arrowE, { mode: Tween.Mode.Move({ start: V(ARENA.x, 8, ARENA.z), end: V(ARENA.x, 10.5, ARENA.z) }), duration: 900, easingFunction: EasingFunction.EF_EASESINE })
+  TweenSequence.create(arrowE, { sequence: [], loop: TweenLoop.TL_YOYO })
+  beamE = ent('models/guide_beam.glb', V(ARENA.x, 0, ARENA.z))
+  bus.on('bb_hit', (m: any) => onHit(m))
+  bus.on('bb_hp', (m: any) => {
+    const id = String(m?.id || '').toLowerCase()
+    if (id && id !== G.id) setBar(bar(id, false), clamp(Number(m.hp) || 0, 0, 100))
+  })
+  bus.on('bb_ko', (m: any) => onKo(m))
   B.root = ent(undefined, V(ARENA.x, 30, ARENA.z))
   solidE = ent(undefined, HIDE)
   MeshCollider.setBox(solidE, ColliderLayer.CL_PHYSICS)
@@ -715,7 +847,15 @@ export function setupGame() {
   markE = ent(undefined, HIDE, Quaternion.fromEulerDegrees(90, 0, 0))
   MeshRenderer.setPlane(markE)
   for (let i = 0; i < 6; i++) floats.push(text(HIDE, '', 3, '#FFD86A', { billboard: true, outline: '#2A1A00' }))
-  setupNinjas()
+  // the sword in your right hand + a ninja headband
+  const swordE = engine.addEntity()
+  Transform.create(swordE)
+  AvatarAttach.create(swordE, { anchorPointId: AvatarAnchorPointType.AAPT_RIGHT_HAND })
+  swordModel = ent(undefined, V(0, 0, 0), Quaternion.Identity(), V(1, 1, 1), swordE)
+  const bandE = engine.addEntity()
+  Transform.create(bandE)
+  AvatarAttach.create(bandE, { anchorPointId: AvatarAnchorPointType.AAPT_HEAD })
+  ent('models/headband.glb', V(0, 0.1, 0), Quaternion.Identity(), V(1, 1, 1), bandE)
   applyStats()
   spawnBuilding(1, true)
   engine.addSystem(step)

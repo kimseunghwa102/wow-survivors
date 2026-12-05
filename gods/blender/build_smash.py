@@ -801,6 +801,114 @@ def build_portal():
 
 
 
+# ───────────────────────── wormholes: glowing oval portals that show where they lead ─────────────────────────
+WORM_W, WORM_H, WORM_Y = 2.4, 3.5, 0.2     # the oval's size and the height of its bottom
+
+
+def worm_textures():
+    """the view through each portal (a render from the other end) with a blue vignette; the swirl overlay (RGBA)"""
+    out = {}
+    for name, src in (('worm_view_a', '/tmp/dest_street.png'), ('worm_view_b', '/tmp/dest_arena.png')):
+        im = np.asarray(Image.open(src).convert('RGB')).astype(float) / 255.0
+        h, w = im.shape[:2]
+        yy, xx = np.mgrid[0:h, 0:w]
+        d = np.hypot((xx - w / 2) / (w / 2), (yy - h / 2) / (h / 2))
+        vig = np.clip((d - 0.55) / 0.45, 0, 1)[..., None]
+        tint = np.array((0.25, 0.55, 1.0))[None, None, :]
+        im = im * (1 - vig * 0.85) + tint * vig * 0.9
+        im = im * 0.92 + np.array((0.02, 0.05, 0.1))[None, None, :]
+        out[name] = save_tex(name + '.jpg', im, 92)
+    n = 512
+    yy, xx = np.mgrid[0:n, 0:n]
+    x = (xx - n / 2) / (n / 2)
+    y = (yy - n / 2) / (n / 2)
+    r = np.hypot(x, y)
+    a = np.arctan2(y, x)
+    arms = 0.5 + 0.5 * np.cos(3 * (a + r * 5.5))
+    arms = arms ** 3
+    fade = np.clip((r - 0.42) / 0.35, 0, 1) * np.clip((1.02 - r) / 0.08, 0, 1)
+    alpha = np.clip(arms * fade * 0.9 + fade * 0.25, 0, 1)
+    col = np.zeros((n, n, 3))
+    col[..., 0] = 0.35 + 0.5 * arms
+    col[..., 1] = 0.75 + 0.25 * arms
+    col[..., 2] = 1.0
+    r2 = np.random.default_rng(5)
+    for _ in range(140):
+        px, py = r2.integers(0, n, 2)
+        rr = np.hypot(px - n / 2, py - n / 2) / (n / 2)
+        if 0.35 < rr < 1.0:
+            m = np.hypot(xx - px, yy - py) < r2.uniform(1.2, 3.0)
+            alpha[m] = 1.0
+            col[m] = (0.85, 0.95, 1.0) if r2.random() > 0.3 else (1.0, 0.6, 1.0)
+    rgba = np.dstack([col, alpha])
+    path = tpath('worm_swirl.png')
+    Image.fromarray((np.clip(rgba, 0, 1) * 255).astype(np.uint8), 'RGBA').save(path)
+    out['swirl'] = path
+    # the floor glow
+    g = np.clip(1 - r, 0, 1) ** 1.6
+    rgba = np.dstack([np.full((n, n), 0.3), np.full((n, n), 0.75), np.ones((n, n)), g * 0.8])
+    path = tpath('worm_floor.png')
+    Image.fromarray((np.clip(rgba, 0, 1) * 255).astype(np.uint8), 'RGBA').save(path)
+    out['floor'] = path
+    return out
+
+
+def oval(cx, cy, rx, ry, k):
+    a = 2 * math.pi * k
+    return (cx + math.cos(a) * rx, cy + math.sin(a) * ry)
+
+
+def build_worm():
+    print('worm')
+    T = worm_textures()
+    rx, ry, cy = WORM_W / 2, WORM_H / 2, WORM_Y + WORM_H / 2
+    seg = 40
+    for which in ('a', 'b'):
+        M = scene()
+        unlit(M, 'view', T['worm_view_' + which])
+        M.add('rim', '#BFF4FF', emit='#5AD8FF', strength=9)
+        M.add('rim2', '#5A7CFF', emit='#3A5CFF', strength=5)
+        M.add('back', '#1A2A6A', emit='#2A4AFF', strength=1.5)
+        M.add('floor', '#ffffff', emit='#5AB8FF', strength=2.0, tex=T['floor'], emit_tex=True)
+        B = Builder(M)
+        # the view: an oval fan facing -z (the side you walk in from), UVs from the picture
+        vs = [(0, cy, -0.01)]
+        uvs_c = [(0.5, 0.5)]
+        for i in range(seg):
+            x, y = oval(0, cy, rx, ry, i / seg)
+            vs.append((x, y, -0.01))
+            uvs_c.append((0.5 - x / (2 * rx), (y - (cy - ry)) / (2 * ry)))
+        fs, uvf = [], []
+        for i in range(seg):
+            j = 1 + (i + 1) % seg
+            fs.append([0, j, 1 + i])
+            uvf.append([uvs_c[0], uvs_c[j], uvs_c[1 + i]])
+        B.faces(B.a('view'), vs, fs, uvs=uvf)
+        # the back: a dim blue oval
+        vb = [(0, cy, 0.01)] + [(oval(0, cy, rx, ry, i / seg)[0], oval(0, cy, rx, ry, i / seg)[1], 0.01) for i in range(seg)]
+        B.faces(B.a('back'), vb, [[0, 1 + i, 1 + (i + 1) % seg] for i in range(seg)])
+        # the glowing rim: a tube around the oval
+        for (rr, w, m) in ((0.0, 0.06, 'rim'), (0.1, 0.035, 'rim2')):
+            pts = [oval(0, cy, rx + rr, ry + rr, i / seg) for i in range(seg)]
+            for i in range(seg):
+                p0, p1 = pts[i], pts[(i + 1) % seg]
+                limb(B, (p0[0], p0[1], 0), (p1[0], p1[1], 0), w, w, m, 6)
+        # the glow on the ground
+        B.faces(B.a('floor'), [(-2.2, 0.08, -2.2), (2.2, 0.08, -2.2), (2.2, 0.08, 2.2), (-2.2, 0.08, 2.2)], [[0, 1, 2, 3], [3, 2, 1, 0]],
+                uvs=[[(0, 0), (1, 0), (1, 1), (0, 1)], [(0, 1), (1, 1), (1, 0), (0, 0)]])
+        B.emit('worm')
+        finish('worm_' + which)
+    # the swirl overlay (spins in the scene), centred on the origin, facing -z
+    M = scene()
+    M.add('swirl', '#ffffff', emit='#9AD8FF', strength=3.0, tex=T['swirl'], emit_tex=True)
+    B = Builder(M)
+    B.faces(B.a('swirl'), [(-rx, -ry, 0), (rx, -ry, 0), (rx, ry, 0), (-rx, ry, 0)], [[0, 1, 2, 3], [3, 2, 1, 0]],
+            uvs=[[(0, 0), (1, 0), (1, 1), (0, 1)], [(0, 1), (1, 1), (1, 0), (0, 0)]])
+    B.emit('swirl')
+    finish('worm_swirl')
+
+
+
 def build_fx():
     print('fx')
     # the slash: a glowing crescent in the x-y plane (faces z)
@@ -828,6 +936,47 @@ def build_fx():
         B.box(0, 0, 0, 0.9, 0.06, 0.06, 'spark', yaw=a * 45, roll=a * 30)
     B.emit('spark')
     finish('spark')
+    # a ninja headband for the avatar's head: red cloth ring, steel plate in front, two tails behind
+    M = scene()
+    M.add('band', '#C8202A', rough=0.75)
+    M.add('plate', '#C0C8D4', metal=0.9, rough=0.25)
+    M.add('mark', '#3A4250', metal=0.6, rough=0.4)
+    B = Builder(M)
+    n = 16
+    vs, fs = [], []
+    for i in range(n):
+        a = 2 * math.pi * i / n
+        for (rr, yy) in ((0.118, -0.024), (0.118, 0.024), (0.126, 0.024), (0.126, -0.024)):
+            vs.append((math.cos(a) * rr, yy, math.sin(a) * rr * 1.08))
+    for i in range(n):
+        j = (i + 1) % n
+        for k in range(4):
+            a0, a1 = i * 4 + k, i * 4 + (k + 1) % 4
+            b0, b1 = j * 4 + k, j * 4 + (k + 1) % 4
+            fs.append([a0, b0, b1, a1])
+    B.faces(B.a('band'), vs, fs)
+    B.box(0, 0, 0.134, 0.1, 0.05, 0.012, 'plate')
+    B.box(0, 0, 0.141, 0.05, 0.012, 0.004, 'mark')
+    for sx, ln in ((-0.02, 0.26), (0.025, 0.22)):
+        limb(B, (sx, 0.0, -0.125), (sx * 3, -0.12, -0.125 - ln), 0.018, 0.01, 'band', 4)
+    B.emit('headband')
+    finish('headband')
+    # the guide over the ring: a big golden arrow pointing down + a soft beam of light
+    M = scene()
+    M.add('arrowG', '#FFD050', emit='#FFB020', strength=4, metal=0.6, rough=0.3)
+    M.add('arrowE', '#FF5A2A', emit='#FF4A1A', strength=3)
+    B = Builder(M)
+    B.cyl(0, 1.2, 0, 0.32, 2.2, 'arrowG', seg=12)
+    B.cyl(0, -0.4, 0, 0.0, 1.6, 'arrowG', seg=12, r_top=0.95)
+    B.cyl(0, 3.4, 0, 0.42, 0.2, 'arrowE', seg=12)
+    B.emit('arrow')
+    finish('guide_arrow')
+    M = scene()
+    M.add('beam', '#FFE6A0', emit='#FFD070', strength=1.2, alpha=0.18)
+    B = Builder(M)
+    B.cyl(0, 0.1, 0, 2.2, 40, 'beam', seg=20, r_top=1.6, caps=False)
+    B.emit('beam')
+    finish('guide_beam')
     M = scene()
     M.add('petal', '#FFC8D8', rough=0.9, emit='#FF9EB8', strength=0.35)
     B = Builder(M)
@@ -926,8 +1075,8 @@ def sakura(B, x, z, s, rng):
     # fallen petals: an irregular pink carpet under the crown
     n = 14
     rr = [(2.6 + rng.random() * 0.9) * s for _ in range(n)]
-    ring = [(x + math.cos(2 * math.pi * k / n) * rr[k], 0.03, z + math.sin(2 * math.pi * k / n) * rr[k]) for k in range(n)]
-    B.faces(B.a('petals'), [(x, 0.03, z)] + ring, [[0, 1 + (k + 1) % n, 1 + k] for k in range(n)])
+    ring = [(x + math.cos(2 * math.pi * k / n) * rr[k], 0.06, z + math.sin(2 * math.pi * k / n) * rr[k]) for k in range(n)]
+    B.faces(B.a('petals'), [(x, 0.06, z)] + ring, [[0, 1 + (k + 1) % n, 1 + k] for k in range(n)])
 
 
 def lantern(B, x, z):
@@ -1006,7 +1155,7 @@ def build_plaza():
             a0, a1 = 2 * math.pi * i / seg, 2 * math.pi * (i + 1) / seg
             pts = [(ax + math.cos(a) * rr, az + math.sin(a) * rr) for (a, rr) in ((a0, r - wdt), (a1, r - wdt), (a1, r + wdt), (a0, r + wdt))]
             B = P.at(sum(p[0] for p in pts) / 4, sum(p[1] for p in pts) / 4)
-            B.faces(B.a('mark'), [(p[0], 0.05, p[1]) for p in pts], [[3, 2, 1, 0]])
+            B.faces(B.a('mark'), [(p[0], 0.09, p[1]) for p in pts], [[3, 2, 1, 0]])
     for (x, z) in L.LANTERNS:
         lantern(P.at(x, z), x, z)
     for (x, z, s) in L.SAKURA:
@@ -1197,10 +1346,10 @@ def build_town(M, P):
     while zz < rz1:
         z2 = min(rz1, (math.floor(zz / 16) + 1) * 16 - 0.01)
         B = P.at((rx0 + rx1) / 2, (zz + z2) / 2)
-        B.quad((rx0, 0.015, zz), (rx0, 0.015, z2), (rx1, 0.015, z2), (rx1, 0.015, zz), 'asphalt')
+        B.quad((rx0, 0.04, zz), (rx0, 0.04, z2), (rx1, 0.04, z2), (rx1, 0.04, zz), 'asphalt')
         B.box2(rx0 - 0.25, 0, zz, rx0, 0.14, z2, 'curb')
         for k in np.arange(zz + 1.0, z2 - 1.0, 3.0):
-            B.box((rx0 + rx1) / 2, 0.02, k + 0.75, 0.12, 0.01, 1.5, 'line')
+            B.box((rx0 + rx1) / 2, 0.07, k + 0.75, 0.12, 0.02, 1.5, 'line')
         zz = z2 + 0.01
     # utility poles with wires + paper-lantern strings across the street
     for i, (x, z) in enumerate(L.POLES):
@@ -1325,10 +1474,11 @@ def castle_wall(P, e, D, _H):
     nx, nz = e['nx'], e['nz']
 
     def W(sv, y, n):
+        n = max(n, 0.12)                        # never on the painted wall's plane
         return (sv, y, e['z0'] + nz * n) if horiz else (e['x0'] + nx * n, y, sv)
 
     def ext(sv, sgn):
-        p = W(sv + sgn * 0.5, 0, -0.5)          # past the end, just outside the line: owned only at a reflex corner
+        p = (sv + sgn * 0.5, 0, e['z0'] - nz * 0.5) if horiz else (e['x0'] - nx * 0.5, 0, sv + sgn * 0.5)
         return D if L.owned(p[0], p[2]) else 0.0
     a2, b2 = a - ext(a, -1), b + ext(b, 1)
     cuts = sorted(set([a2, b2] + [k * 8.0 for k in range(-8, 16) if a2 < k * 8 < b2]))
@@ -1355,6 +1505,9 @@ def castle_wall(P, e, D, _H):
             q((s0, y, na), (s1, y, na), (s1, y - drop, nb), (s0, y - drop, nb), 'rooftile')
             bx(s0, s1, y - drop - 0.18, y - drop + 0.02, nb - 0.08, nb + 0.04, 'blackP')
             bx(s0, s1, y - 0.05, y + 0.16, na - 0.02, na + 0.22, 'rooftile')
+        # a plain back skin just inside the line: from outside (a neighbouring parcel, the hole in the middle)
+        # the wall reads as one solid castle wall instead of the inside of a stage set
+        q((s0, -0.2, 0.16), (s1, -0.2, 0.16), (s1, H + 2.4, 0.16), (s0, H + 2.4, 0.16), 'dobei')
         # the stone foot: a gentle concave curve
         prof = [(0.0, D)] + [(SB * k / 6, TOP + (D - TOP) * (1 - k / 6) ** 1.8) for k in range(1, 7)]
         for (y0, n0), (y1, n1) in zip(prof, prof[1:]):
@@ -1381,8 +1534,8 @@ def castle_wall(P, e, D, _H):
         # the walkway, dobei and its roof on top
         bx(s0, s1, H - 0.3, H, 0.02, WALK, 'stone')
         lo, hi = 0.05, 0.45
-        bx(s0, s1, H, H + 2.3, lo, hi, 'dobei')
-        bx(s0, s1, H, H + 0.6, hi, hi + 0.02, 'itabari')
+        bx(s0, s1, H + 0.005, H + 2.3, lo, hi, 'dobei')
+        bx(s0, s1, H + 0.01, H + 0.6, hi, hi + 0.02, 'itabari')
         sv = math.ceil(s0 / 2.0) * 2.0 + 1.0
         k = 0
         while sv < s1 - 0.4:
@@ -1414,7 +1567,7 @@ def yagura(B, x0, z0, x1, z1, H):
     hw = (x1 - x0) / 2
     SB = L.H_MIN
     base = min(H, SB)
-    frustum(B, cx, 0, cz, hw * 2 - 0.02, hw * 2 - 0.02, hw * 2 - 1.2, hw * 2 - 1.2, base, 'ishigaki')
+    frustum(B, cx, 0, cz, hw * 2 - 0.3, hw * 2 - 0.3, hw * 2 - 1.2, hw * 2 - 1.2, base, 'ishigaki')
     w = hw * 2 - 1.2
     y = base
     while y < H - 0.01:
@@ -1424,7 +1577,7 @@ def yagura(B, x0, z0, x1, z1, H):
         y = y1
     y = base
     while y < H - 0.01:
-        hip_roof(B, cx, cz, y - 0.5, hw - 0.02, w / 2, 0.55, 'rooftile')
+        hip_roof(B, cx, cz, y - 0.5, hw - 0.15, w / 2, 0.55, 'rooftile')
         y += 6.0
     B.box(cx, H + 0.15, cz, w + 0.2, 0.3, w + 0.2, 'stone')
     y = H + 0.3
@@ -1435,7 +1588,7 @@ def yagura(B, x0, z0, x1, z1, H):
         for k in (-1, 1):
             px, pz = cx + dx * (f1 + 0.02) + dz * k * 1.2, cz + dz * (f1 + 0.02) + dx * k * 1.2
             B.box(px, y + 2.0, pz, 0.9 if dz else 0.06, 0.9, 0.06 if dz else 0.9, 'slit')
-    hip_roof(B, cx, cz, y + 3.2, hw - 0.05, f1 - 0.9, 1.3, 'rooftile')
+    hip_roof(B, cx, cz, y + 3.2, hw - 0.15, f1 - 0.9, 1.3, 'rooftile')
     y2 = y + 4.5
     f2 = f1 - 1.0
     B.box(cx, y2 + 1.25, cz, f2 * 2, 2.5, f2 * 2, 'dobei')
@@ -1468,7 +1621,7 @@ def build_walls():
     print('walls')
     M = scene()
     import backdrop as BD
-    unlit(M, 'backdrop', save_tex('backdrop.jpg', BD.backdrop(2048, 1024, L.WALL_TOP), 92))
+    unlit(M, 'backdrop', save_tex('backdrop.jpg', BD.backdrop(1024, 1024, L.WALL_TOP), 92))
     unlit(M, 'sky', save_tex('sky.jpg', BD.sky(), 90))
     for k in ('backdrop', 'sky'):
         M.m[k].use_backface_culling = True
@@ -1612,7 +1765,7 @@ def draw_ui():
         save(im, 256, name + '.png')
 
 
-PARTS = {'swordicons': render_sword_icons, 'ui': draw_ui, 'plaza': build_plaza, 'walls': build_walls, 'buildings': build_buildings, 'debris': build_debris, 'swords': build_swords, 'fx': build_fx, 'portal': build_portal, 'castle': build_castle}
+PARTS = {'swordicons': render_sword_icons, 'ui': draw_ui, 'plaza': build_plaza, 'walls': build_walls, 'buildings': build_buildings, 'debris': build_debris, 'swords': build_swords, 'fx': build_fx, 'portal': build_portal, 'castle': build_castle, 'worm': build_worm}
 
 if __name__ == '__main__':
     L.write_ts()
