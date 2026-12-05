@@ -4,9 +4,8 @@ import {
   pointerEventsSystem, ColliderLayer, SkyboxTime, Tween
 } from '@dcl/sdk/ecs'
 import { Vector3, Quaternion, Color3, Color4 } from '@dcl/sdk/math'
-import { teleportTo } from '~system/RestrictedActions'
+import { movePlayerTo } from '~system/RestrictedActions'
 import { LAYOUT } from './layout'
-import { CASTLE } from './defs'
 import { t } from './i18n'
 
 export const V = Vector3.create
@@ -51,21 +50,7 @@ export function buildWorld() {
   const walls = ent(undefined, V(0, 0, 0))
   GltfContainer.create(walls, { src: 'models/walls.glb', visibleMeshesCollisionMask: PHYS, invisibleMeshesCollisionMask: 0 })
   text(V(ARENA.x, 0.08, ARENA.z - LAYOUT.arenaR - 1.2), 'WOW BUILDING BREAKER', 1.4, '#FFE9A8', { outline: '#3A2400' })
-  // the portal home
-  const [px, pz] = [LAYOUT.spawn[0] - 6, LAYOUT.spawn[1] - 4]
-  // face the spawn so arriving players look straight through the gate
-  const pyaw = Math.atan2(LAYOUT.spawn[0] - px, LAYOUT.spawn[1] - pz) * 180 / Math.PI
-  const gate = ent('models/portal_gate.glb', V(px, 0, pz), yawQ(pyaw + 180))
-  const vortex = ent('models/portal_vortex.glb', V(0, 2.3, 0), Quaternion.Identity(), V(1, 1, 1), gate)
-  Tween.setRotateContinuous(vortex, Quaternion.fromEulerDegrees(0, 0, -1), 90)
-  const glow = ent('models/portal_vortex.glb', V(0, 2.3, 0.06), Quaternion.fromEulerDegrees(0, 0, 36), V(0.75, 0.75, 1), gate)
-  Tween.setRotateContinuous(glow, Quaternion.fromEulerDegrees(0, 0, 1), 140)
-  const ph = ent(undefined, V(px, 1.6, pz), Quaternion.Identity(), V(2, 3, 2))
-  MeshCollider.setBox(ph, PTR)
-  pointerEventsSystem.onPointerDown({ entity: ph, opts: { button: InputAction.IA_POINTER, hoverText: 'WOW Nightswarm', maxDistance: 10 } }, () => {
-    void teleportTo({ worldCoordinates: { x: CASTLE.x, y: CASTLE.y } })
-  })
-  langTexts.push({ e: text(V(px, 6.2, pz), '', 1.2, '#E8C8FF', { billboard: true, outline: '#14001E' }), fn: () => t('portal') })
+  wormholes()
   refreshTexts()
 }
 
@@ -101,6 +86,45 @@ function petals() {
       const tr = Transform.getMutable(p.e)
       tr.position = V(p.x, p.y, p.z)
       tr.rotation = Quaternion.fromEulerDegrees(t * p.spin + p.ph * 50, t * p.spin * 0.7, p.ph * 30)
+    }
+  })
+}
+
+// two torii wormholes: walk into one and you step out of the other (same scene: no loading)
+const WORMS = [
+  { x: 42, z: -18, look: { x: LAYOUT.spawn[0], z: LAYOUT.spawn[1] }, s: 1.0, label: 'wormShops' },
+  { x: 11.5, z: 42, look: { x: 11.5, z: 30 }, s: 0.75, label: 'wormArena' }
+]
+function wormholes() {
+  const gates = WORMS.map((w) => {
+    const yaw = Math.atan2(w.look.x - w.x, w.look.z - w.z) * 180 / Math.PI
+    const fx = Math.sin(yaw * Math.PI / 180)
+    const fz = Math.cos(yaw * Math.PI / 180)
+    const gate = ent('models/portal_gate.glb', V(w.x, 0, w.z), yawQ(yaw + 180), V(w.s, w.s, w.s))
+    const vortex = ent('models/portal_vortex.glb', V(0, 2.3, 0), Quaternion.Identity(), V(1, 1, 1), gate)
+    Tween.setRotateContinuous(vortex, Quaternion.fromEulerDegrees(0, 0, -1), 90)
+    const glow = ent('models/portal_vortex.glb', V(0, 2.3, 0.06), Quaternion.fromEulerDegrees(0, 0, 36), V(0.75, 0.75, 1), gate)
+    Tween.setRotateContinuous(glow, Quaternion.fromEulerDegrees(0, 0, 1), 140)
+    const lbl = w.label
+    langTexts.push({ e: text(V(w.x, 6.0 * w.s, w.z), '', 1.0, '#E8C8FF', { billboard: true, outline: '#14001E' }), fn: () => t(lbl as any) })
+    return { x: w.x, z: w.z, fx, fz, s: w.s }
+  })
+  let cool = 0
+  engine.addSystem((dt) => {
+    cool = Math.max(0, cool - dt)
+    if (cool > 0) return
+    const tr = Transform.getOrNull(engine.PlayerEntity)
+    if (!tr) return
+    const p = tr.position
+    for (let i = 0; i < gates.length; i++) {
+      const g = gates[i]
+      if (p.y < 4 && Math.hypot(p.x - g.x, p.z - g.z) < 1.0 * g.s + 0.2) {
+        const o = gates[1 - i]
+        const out = V(o.x + o.fx * 2.8, 0.3, o.z + o.fz * 2.8)
+        cool = 1.5
+        void movePlayerTo({ newRelativePosition: out, cameraTarget: V(o.x + o.fx * 12, 1.6, o.z + o.fz * 12) })
+        break
+      }
     }
   })
 }

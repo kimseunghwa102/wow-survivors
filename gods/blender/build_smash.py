@@ -1249,34 +1249,64 @@ def build_town(M, P):
 
 # ───────────────────────── the castle wall: ishigaki stone, white dobei, tiled roof, corner yagura ─────────────────────────
 def tex_ishigaki():
-    """big irregular dressed stones with dark joints (wraps)"""
-    from scipy.spatial import cKDTree
+    """neat cut-stone courses (kirikomi-hagi): staggered dressed blocks, slight colour shifts, thin dark joints (wraps)"""
     n = 512
     r = np.random.default_rng(77)
-    pts = r.random((60, 2)) * n
-    pts[:, 1] = (np.arange(60) // 10 + 0.3 + r.random(60) * 0.4) * (n / 6)     # rough courses
-    tiles = np.concatenate([pts + np.array((dx, dy)) * n for dx in (-1, 0, 1) for dy in (-1, 0, 1)])
-    yy, xx = np.mgrid[0:n, 0:n]
-    q = np.stack([xx.ravel(), yy.ravel()], 1)
-    d, i = cKDTree(tiles).query(q, k=2)
-    edge = (d[:, 1] - d[:, 0]).reshape(n, n)
-    idx = (i[:, 0] % 60).reshape(n, n)
-    tone = r.random(60)[idx]
-    grain = tileable(fbm2(n, n, 18, 78))
-    base = np.array((0.56, 0.56, 0.55))[None, None, :] * (0.72 + 0.4 * tone[..., None]) * (0.85 + 0.25 * grain[..., None])
-    warm = np.array((0.05, 0.03, -0.01))[None, None, :] * (r.random(60)[idx] > 0.75)[..., None]
-    joint = smoothstep(1.0, 4.5, edge)[..., None]
-    bevel = 1.0 + 0.12 * np.clip(edge / 30, 0, 1)[..., None]
-    c = (base + warm) * bevel * (0.35 + 0.65 * joint)
-    moss = smoothstep(0.62, 0.75, fbm2(n, n, 40, 79)) * (1 - joint[..., 0]) * 0.6
-    c = c * (1 - moss[..., None]) + np.array((0.25, 0.32, 0.18))[None, None, :] * moss[..., None]
-    return save_tex('ishigaki.jpg', c)
+    img = np.zeros((n, n, 3))
+    grain = tileable(fbm2(n, n, 14, 78))
+    spot = tileable(fbm2(n, n, 60, 80))
+    y = 0
+    rows = []
+    while y < n:
+        h = int(r.integers(44, 72))
+        if n - y - h < 40:
+            h = n - y
+        rows.append((y, h))
+        y += h
+    for (y0, h) in rows:
+        x = int(r.integers(0, 90))
+        widths = []
+        while sum(widths) < n:
+            widths.append(int(r.integers(70, 150)))
+        widths[-1] -= sum(widths) - n
+        for w in widths:
+            tone = 0.80 + 0.28 * r.random()
+            tint = np.array((1.0, 0.98 + 0.03 * r.random(), 0.93 + 0.06 * r.random()))
+            yy, xx = np.mgrid[y0:y0 + h, 0:w]
+            cols = (x + xx) % n
+            ex = np.minimum(xx, w - 1 - xx)
+            ey = np.minimum(yy - y0, y0 + h - 1 - yy)
+            e = np.minimum(ex, ey).astype(float)
+            joint = np.clip(e / 3.0, 0, 1)
+            bevel = 0.82 + 0.18 * np.clip(e / 10.0, 0, 1)
+            light = 1.0 + 0.06 * (ey == np.minimum(yy - y0, 99)) * (yy - y0 < 6)
+            base = np.array((0.60, 0.59, 0.56)) * tone * tint
+            v = base[None, None, :] * (bevel * light * (0.88 + 0.22 * grain[yy, cols]))[..., None]
+            v = v * (0.25 + 0.75 * joint)[..., None]
+            img[yy, cols] = v
+            x += w
+    lich = smoothstep(0.62, 0.78, spot)[..., None] * 0.35
+    img = img * (1 - lich) + np.array((0.48, 0.50, 0.40))[None, None, :] * lich
+    return save_tex('ishigaki.jpg', img)
+
+
+def tex_namako():
+    """black-board wainscot (shitami-itabari): vertical dark boards with fine grain"""
+    n = 256
+    g = tileable(fbm2(n, n, 6, 81))
+    x = np.arange(n)[None, :].repeat(n, 0)
+    board = 0.75 + 0.25 * ((x % 32) > 1)
+    c = np.array((0.11, 0.10, 0.10))[None, None, :] * (board * (0.85 + 0.3 * g))[..., None]
+    return save_tex('itabari.jpg', c)
 
 
 def castle_mats(M):
     M.add('ishigaki', '#ffffff', rough=0.92, tex=tex_ishigaki(), tile=4.5)
     M.add('dobei', '#ffffff', rough=0.9, tex=tex_plaster(), tile=3.0)
     M.add('blackP', '#22201E', rough=0.6)
+    M.add('itabari', '#ffffff', rough=0.8, tex=tex_namako(), tile=2.0)
+    M.add('window2', '#2A2622', rough=0.9)
+    M.add('woodD', '#2E1E16', rough=0.8)
     M.add('slit', '#0E0C0C', rough=1.0)
     M.add('shachi', '#E8B84A', rough=0.3, metal=1.0)
 
@@ -1286,8 +1316,10 @@ def near_row(x, z, pad=3.0):
 
 
 def castle_wall(P, e, D, _H):
-    """one edge's wall in 8 m pieces of varying height; a curved ishigaki foot, a sheer stone face above,
-    a walkway on top under a dobei + roof, and zig-zag stone ledges up the inner face for climbing"""
+    """one edge's wall in 8 m pieces of varying height, like a castle keep cut into the estate's edge:
+    a curved ishigaki stone foot (12 m), then storeys of white plaster over black boards, each storey
+    capped by a tiled eave that sticks out 1.5 m (the eaves are the climbing ledges, 6 m apart),
+    and on top a walkway behind a dobei wall and roof"""
     horiz = e['z0'] == e['z1']
     a, b = (e['x0'], e['x1']) if horiz else (e['z0'], e['z1'])
     nx, nz = e['nx'], e['nz']
@@ -1300,18 +1332,16 @@ def castle_wall(P, e, D, _H):
         return D if L.owned(p[0], p[2]) else 0.0
     a2, b2 = a - ext(a, -1), b + ext(b, 1)
     cuts = sorted(set([a2, b2] + [k * 8.0 for k in range(-8, 16) if a2 < k * 8 < b2]))
-    TOP = 0.75                                  # the sheer face's distance from the line
-    WALK = 2.3                                  # the walkway's inner edge
+    TOP = 0.75                                  # the plaster storeys' face, measured from the line
+    EAVE = 2.25                                 # how far the eaves reach
+    WALK = 2.3
+    SB = L.H_MIN                                # the stone foot's height
     for s0, s1 in zip(cuts, cuts[1:]):
         if s1 - s0 < 0.05:
             continue
         m = W((s0 + s1) / 2, 0, D / 2)
         B = P.at(m[0], m[2])
         H = L.wall_h(*W((min(max((s0 + s1) / 2, a), b)), 0, 0)[::2])
-        Hc = min(12.0, H)
-        prof = [(0.0, D)] + [(Hc * k / 6, TOP + (D - TOP) * (1 - k / 6) ** 1.8) for k in range(1, 7)]
-        if H > Hc:
-            prof.append((H, TOP))
 
         def q(p0, p1, p2, p3, mat):
             B.faces(B.a(mat), [W(*p0), W(*p1), W(*p2), W(*p3)], [[0, 1, 2, 3], [3, 2, 1, 0]])
@@ -1319,45 +1349,54 @@ def castle_wall(P, e, D, _H):
         def bx(sa, sb, ya, yb, na, nb, mat):
             p0, p1 = W(sa, ya, na), W(sb, yb, nb)
             B.box2(min(p0[0], p1[0]), ya, min(p0[2], p1[2]), max(p0[0], p1[0]), yb, max(p0[2], p1[2]), mat)
+
+        def eave(y, na, nb, drop):
+            """a tiled eave from the wall face (na, y) down-and-out to (nb, y - drop), with a ridge strip and a dark fascia"""
+            q((s0, y, na), (s1, y, na), (s1, y - drop, nb), (s0, y - drop, nb), 'rooftile')
+            bx(s0, s1, y - drop - 0.18, y - drop + 0.02, nb - 0.08, nb + 0.04, 'blackP')
+            bx(s0, s1, y - 0.05, y + 0.16, na - 0.02, na + 0.22, 'rooftile')
+        # the stone foot: a gentle concave curve
+        prof = [(0.0, D)] + [(SB * k / 6, TOP + (D - TOP) * (1 - k / 6) ** 1.8) for k in range(1, 7)]
         for (y0, n0), (y1, n1) in zip(prof, prof[1:]):
             q((s0, y0, n0), (s1, y0, n0), (s1, y1, n1), (s0, y1, n1), 'ishigaki')
-            # end caps, visible where the neighbour is lower
             for sv in (s0, s1):
                 q((sv, y0, 0.02), (sv, y0, n0), (sv, y1, n1), (sv, y1, 0.02), 'ishigaki')
-        # the walkway (a stone cornice) on top
-        bx(s0, s1, H - 0.45, H, 0.02, WALK, 'stone')
-        # dobei on the outer side of the walkway
+        # storeys above the stone (6 m each): black boards below, white plaster above, a pair of lattice windows
+        y = SB
+        while y < H - 0.01:
+            y1 = min(H, y + 6.0)
+            q((s0, y, TOP), (s1, y, TOP), (s1, y + 1.6, TOP), (s0, y + 1.6, TOP), 'itabari')
+            q((s0, y + 1.6, TOP), (s1, y + 1.6, TOP), (s1, y1, TOP), (s0, y1, TOP), 'dobei')
+            for sv in (s0, s1):
+                q((sv, y, 0.02), (sv, y, TOP), (sv, y1, TOP), (sv, y1, 0.02), 'dobei')
+            if s1 - s0 > 5:
+                for c in (s0 + (s1 - s0) * 0.3, s0 + (s1 - s0) * 0.7):
+                    bx(c - 0.65, c + 0.65, y + 2.6, y + 3.7, TOP, TOP + 0.04, 'window2')
+            y = y1
+        # an eave on the stone and at every storey line: the climbing ledges
+        y = SB
+        while y < H - 0.01:
+            eave(y + 0.05, TOP, EAVE, 0.55)
+            y += 6.0
+        # the walkway, dobei and its roof on top
+        bx(s0, s1, H - 0.3, H, 0.02, WALK, 'stone')
         lo, hi = 0.05, 0.45
-        bx(s0, s1, H, H + 2.5, lo, hi, 'dobei')
-        bx(s0, s1, H, H + 0.7, hi, hi + 0.02, 'blackP')
+        bx(s0, s1, H, H + 2.3, lo, hi, 'dobei')
+        bx(s0, s1, H, H + 0.6, hi, hi + 0.02, 'itabari')
         sv = math.ceil(s0 / 2.0) * 2.0 + 1.0
         k = 0
         while sv < s1 - 0.4:
             if sv - 0.3 > s0:
                 if k % 2:
-                    q((sv - 0.2, H + 1.2, hi + 0.03), (sv + 0.2, H + 1.2, hi + 0.03), (sv + 0.2, H + 1.6, hi + 0.03), (sv - 0.2, H + 1.6, hi + 0.03), 'slit')
+                    q((sv - 0.2, H + 1.1, hi + 0.03), (sv + 0.2, H + 1.1, hi + 0.03), (sv + 0.2, H + 1.5, hi + 0.03), (sv - 0.2, H + 1.5, hi + 0.03), 'slit')
                 else:
-                    B.faces(B.a('slit'), [W(sv - 0.24, H + 1.2, hi + 0.03), W(sv + 0.24, H + 1.2, hi + 0.03), W(sv, H + 1.64, hi + 0.03)], [[0, 1, 2], [2, 1, 0]])
+                    B.faces(B.a('slit'), [W(sv - 0.24, H + 1.1, hi + 0.03), W(sv + 0.24, H + 1.1, hi + 0.03), W(sv, H + 1.54, hi + 0.03)], [[0, 1, 2], [2, 1, 0]])
             sv += 2.0
             k += 1
-        ry = H + 2.95
-        q((s0, ry, 0.25), (s1, ry, 0.25), (s1, H + 2.45, 1.05), (s0, H + 2.45, 1.05), 'rooftile')
-        q((s0, ry, 0.25), (s1, ry, 0.25), (s1, H + 2.6, 0.02), (s0, H + 2.6, 0.02), 'rooftile')
+        ry = H + 2.75
+        q((s0, ry, 0.25), (s1, ry, 0.25), (s1, H + 2.25, 1.05), (s0, H + 2.25, 1.05), 'rooftile')
+        q((s0, ry, 0.25), (s1, ry, 0.25), (s1, H + 2.4, 0.02), (s0, H + 2.4, 0.02), 'rooftile')
         bx(s0, s1, ry - 0.05, ry + 0.2, 0.1, 0.4, 'rooftile')
-        # climbing ledges: zig-zag up the inner face, 4.5 m apart
-        y0 = 12.5 if near_row(*W((s0 + s1) / 2, 0, 3.0)[::2]) else 4.0
-        ln = min(3.2, (s1 - s0) * 0.45)
-        y, k = y0, int(abs(s0) / 8) % 2
-        while y < H - 2.0:
-            if k % 2 == 0:
-                sa, sb = s0 + 0.2, s0 + 0.2 + ln
-            else:
-                sa, sb = s1 - 0.2 - ln, s1 - 0.2
-            bx(sa, sb, y - 0.45, y, TOP - 0.05, TOP + 1.5, 'stone')
-            # a timber bracket under the slab
-            bx((sa + sb) / 2 - 0.12, (sa + sb) / 2 + 0.12, y - 1.1, y - 0.45, TOP - 0.05, TOP + 1.1, 'blackP')
-            y += 4.5
-            k += 1
 
 
 def hip_roof(B, cx, cz, y, w0, w1, h, m):
@@ -1370,29 +1409,28 @@ def hip_roof(B, cx, cz, y, w0, w1, h, m):
 
 
 def yagura(B, x0, z0, x1, z1, H):
+    """a corner keep: stone foot, plaster storeys with an eave all round every 6 m, a two-storey turret on top"""
     cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
     hw = (x1 - x0) / 2
-    base = min(H, 12.0)
-    frustum(B, cx, 0, cz, hw * 2 - 0.02, hw * 2 - 0.02, hw * 2 - 0.9, hw * 2 - 0.9, base, 'ishigaki')
-    if H > base:
-        B.box(cx, (base + H) / 2, cz, hw * 2 - 0.9, H - base, hw * 2 - 0.9, 'ishigaki')
-    B.box(cx, H + 0.15, cz, hw * 2 - 0.4, 0.3, hw * 2 - 0.4, 'stone')
-    # climbing blocks spiralling up the tower's faces
-    y, k = 4.0, 0
-    sides = [(1, 0), (0, 1), (-1, 0), (0, -1)]
-    while y < H - 1.5:
-        dx, dz = sides[k % 4]
-        off = (hw - 0.45) + 0.7
-        px, pz = cx + dx * off, cz + dz * off
-        px = min(max(px, x0 + 0.75), x1 - 0.75)
-        pz = min(max(pz, z0 + 0.75), z1 - 0.75)
-        B.box(px, y - 0.22, pz, 1.4, 0.45, 1.4, 'stone')
-        y += 4.0
-        k += 1
+    SB = L.H_MIN
+    base = min(H, SB)
+    frustum(B, cx, 0, cz, hw * 2 - 0.02, hw * 2 - 0.02, hw * 2 - 1.2, hw * 2 - 1.2, base, 'ishigaki')
+    w = hw * 2 - 1.2
+    y = base
+    while y < H - 0.01:
+        y1 = min(H, y + 6.0)
+        B.box(cx, y + 0.8, cz, w, 1.6, w, 'itabari')
+        B.box(cx, (y + 1.6 + y1) / 2, cz, w, y1 - y - 1.6, w, 'dobei')
+        y = y1
+    y = base
+    while y < H - 0.01:
+        hip_roof(B, cx, cz, y - 0.5, hw - 0.02, w / 2, 0.55, 'rooftile')
+        y += 6.0
+    B.box(cx, H + 0.15, cz, w + 0.2, 0.3, w + 0.2, 'stone')
     y = H + 0.3
     f1 = hw - 0.9
     B.box(cx, y + 1.6, cz, f1 * 2, 3.2, f1 * 2, 'dobei')
-    B.box(cx, y + 0.4, cz, f1 * 2 + 0.04, 0.8, f1 * 2 + 0.04, 'blackP')
+    B.box(cx, y + 0.4, cz, f1 * 2 + 0.04, 0.8, f1 * 2 + 0.04, 'itabari')
     for (dx, dz) in ((1, 0), (-1, 0), (0, 1), (0, -1)):
         for k in (-1, 1):
             px, pz = cx + dx * (f1 + 0.02) + dz * k * 1.2, cz + dz * (f1 + 0.02) + dx * k * 1.2
@@ -1421,7 +1459,7 @@ def build_castle():
         # as tall as the tallest wall that meets this corner
         cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
         hs = [L.wall_h(x, z) for x, z in ((x0 + 0.01, cz), (x1 - 0.01, cz), (cx, z0 + 0.01), (cx, z1 - 0.01)) if L.edge_dist(x, z) < 0.1]
-        yagura(P.at(cx, cz), x0, z0, x1, z1, max(hs or [L.H_MIN]) + 3.0)
+        yagura(P.at(cx, cz), x0, z0, x1, z1, max(hs or [L.H_MIN]) + 6.0)
     P.emit('castle')
     finish('castle')
 

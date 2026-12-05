@@ -60,7 +60,7 @@ function Gold() {
         <UiEntity uiTransform={{ flexDirection: 'column', margin: { left: 10 }, flexGrow: 1 }}>
           <Label value={`<b>${t('gold')}</b>`} fontSize={12} color={C('#E8C670')} uiTransform={{ height: 14 }} textAlign="middle-left" />
           <Label value={G.online ? `<b>${Math.floor(G.bank + (G.playing ? G.earned : 0)).toLocaleString()}</b>` : '<b>···</b>'} fontSize={26} color={GOLD} uiTransform={{ height: 32 }} textAlign="middle-left" />
-          <Label value={G.guest ? t('guestSave') : t('goldShared')} fontSize={10} color={DIM} uiTransform={{ height: 14 }} textAlign="middle-left" />
+          {G.guest ? <Label value={t('guestSave')} fontSize={10} color={DIM} uiTransform={{ height: 14 }} textAlign="middle-left" /> : null}
         </UiEntity>
       </UiEntity>
       {!G.playing && G.top.length ? (

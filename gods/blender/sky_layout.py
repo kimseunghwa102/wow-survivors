@@ -106,7 +106,7 @@ POLES = [(13.5, z) for z in (4.0, 14.0, 24.0, 34.0, 44.0)] + [(x, 70.6) for x in
 CASTLE_D = 1.9
 CASTLE_H = 8.0          # the stone
 TOWER = 6.4             # tower footprint (square) at convex corners
-H_MIN, H_MAX, H_STEP = 14.0, 70.0, 6.0     # the wall's height varies along the perimeter, in 8 m pieces
+H_MIN, H_MAX, H_STEP = 12.0, 66.0, 6.0     # the wall's height varies along the perimeter, in 8 m pieces
 
 
 def wall_h(x, z):
@@ -114,7 +114,7 @@ def wall_h(x, z):
     f = fbm(x / 34.0, z / 34.0, 44, 3)
     f = min(1.0, max(0.0, (f - 0.3) / 0.45))
     h = H_MIN + (H_MAX - H_MIN) * f
-    return min(H_MAX, max(H_MIN, round(h / H_STEP) * H_STEP))
+    return min(H_MAX, max(H_MIN, H_MIN + round((h - H_MIN) / H_STEP) * H_STEP))
 
 _pts = {}
 for e in EDGES:

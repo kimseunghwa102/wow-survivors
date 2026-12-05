@@ -3,7 +3,7 @@
 // If it lands you lose a heart. Smash it completely for a bonus; the next one is tougher and faster.
 import {
   engine, Entity, Transform, GltfContainer, Tween, EasingFunction, inputSystem, InputAction, PointerEventType, AvatarAttach,
-  AvatarAnchorPointType, AvatarLocomotionSettings, executeTask, MainCamera, VirtualCamera, MeshRenderer, Material, MaterialTransparencyMode, PlayerIdentityData,
+  AvatarAnchorPointType, AvatarLocomotionSettings, Animator, AvatarModifierArea, AvatarModifierType, executeTask, MainCamera, VirtualCamera, MeshCollider, ColliderLayer, MeshRenderer, Material, MaterialTransparencyMode, PlayerIdentityData,
   TextShape
 } from '@dcl/sdk/ecs'
 import { Vector3, Quaternion, Color4 } from '@dcl/sdk/math'
@@ -177,7 +177,25 @@ function spawnBuilding(stage: number, preview = false) {
   G.floorHp = 1
   placeBuilding()
 }
+// a solid box for what is left of the building: you bump your head on the bottom floor instead of jumping into it.
+// it switches off in the last metres before the landing so a falling building never shoves you through the ground
+let solidE: Entity
+function placeSolid() {
+  if (!solidE) return
+  const f = B.floors[B.i0]
+  const tr = Transform.getMutable(solidE)
+  if (!B.alive || !f || B.bottom < 2.4) {
+    tr.position = HIDE
+    return
+  }
+  let h = 0
+  for (let k = B.i0; k < B.floors.length; k++) h += B.floors[k].h
+  tr.position = V(ARENA.x, B.bottom + h / 2, ARENA.z)
+  tr.scale = V(B.halfW * 2, h, B.halfW * 2)
+  tr.rotation = Quaternion.fromEulerDegrees(0, B.spin, 0)
+}
 function placeBuilding() {
+  placeSolid()
   const f = B.floors[B.i0]
   const y = B.bottom - (f ? f.off : 0)
   const sx = B.shakeT > 0 ? rnd(-0.12, 0.12) : 0
@@ -281,14 +299,87 @@ function floatText(p: Vector3, s: string) {
   later(1.15, () => (Transform.getMutable(e).position = HIDE))
 }
 
+// ───────────────────────── ninjas ─────────────────────────
+// every avatar on the estate is hidden and a ninja puppet (with your sword in hand) is attached in its place;
+// its clip follows how that avatar moves: Idle / Run (the ninja run) / Jump / Slash
+type Ninja = { e: Entity; src: Entity | null; tier: number; state: string; px: number; py: number; pz: number; vy: number; air: number; slashT: number; init: boolean }
+let me: Ninja | null = null
+const npcs = new Map<string, Ninja>()
+const CLIPS = ['Idle', 'Run', 'Jump', 'Slash']
+function setNinjaModel(n: Ninja, tier: number) {
+  n.tier = tier
+  GltfContainer.createOrReplace(n.e, { src: `models/ninja_${tier}.glb`, visibleMeshesCollisionMask: 0, invisibleMeshesCollisionMask: 0 })
+  Animator.createOrReplace(n.e, { states: CLIPS.map((c) => ({ clip: c, playing: c === 'Idle', loop: c !== 'Slash', speed: c === 'Run' ? 1.5 : c === 'Slash' ? 2.2 : 1 })) })
+  n.state = 'Idle'
+}
+function makeNinja(avatarId: string | undefined, tier: number): Ninja {
+  const e = engine.addEntity()
+  Transform.create(e)
+  AvatarAttach.create(e, avatarId ? { avatarId, anchorPointId: AvatarAnchorPointType.AAPT_POSITION } : { anchorPointId: AvatarAnchorPointType.AAPT_POSITION })
+  const n: Ninja = { e, src: null, tier, state: '', px: 0, py: 0, pz: 0, vy: 0, air: 0, slashT: 0, init: false }
+  setNinjaModel(n, tier)
+  return n
+}
+function animate(n: Ninja, p: Vector3, dt: number) {
+  if (!n.init) {
+    n.px = p.x
+    n.py = p.y
+    n.pz = p.z
+    n.init = true
+    return
+  }
+  const d = Math.max(dt, 0.001)
+  const hs = Math.hypot(p.x - n.px, p.z - n.pz) / d
+  const vy = (p.y - n.py) / d
+  n.vy += (vy - n.vy) * Math.min(1, dt * 12)
+  n.air = Math.abs(n.vy) > 1.2 ? n.air + dt : 0
+  n.px = p.x
+  n.py = p.y
+  n.pz = p.z
+  n.slashT = Math.max(0, n.slashT - dt)
+  const want = n.slashT > 0 ? 'Slash' : n.air > 0.12 ? 'Jump' : hs > 1.5 ? 'Run' : 'Idle'
+  if (want !== n.state) {
+    n.state = want
+    Animator.playSingleAnimation(n.e, want, true)
+  }
+}
+function setupNinjas() {
+  // hide the real avatars on every parcel of the estate
+  for (const c of LAYOUT.cells as unknown as number[][]) {
+    const a = ent(undefined, V(c[0] * 16 + 8, 50, c[1] * 16 + 8))
+    AvatarModifierArea.create(a, { area: V(16, 100, 16), modifiers: [AvatarModifierType.AMT_HIDE_AVATARS], excludeIds: [] })
+  }
+  me = makeNinja(undefined, Math.max(0, G.sword))
+  engine.addSystem((dt) => {
+    const tr = Transform.getOrNull(engine.PlayerEntity)
+    if (me && tr) animate(me, tr.position, dt)
+    const seen = new Set<string>()
+    for (const [e, id, tr2] of engine.getEntitiesWith(PlayerIdentityData, Transform)) {
+      if (e === engine.PlayerEntity) continue
+      const key = id.address.toLowerCase()
+      seen.add(key)
+      let n = npcs.get(key)
+      if (!n) {
+        n = makeNinja(id.address, 0)
+        npcs.set(key, n)
+      }
+      animate(n, tr2.position, dt)
+    }
+    for (const [k, n] of npcs) {
+      if (!seen.has(k)) {
+        engine.removeEntity(n.e)
+        npcs.delete(k)
+      }
+    }
+  })
+}
+
 // ───────────────────────── the player ─────────────────────────
-let swordE: Entity
-let swordModel: Entity
 let swordTier = -1
 function setSword(tier: number) {
   if (tier === swordTier) return
   swordTier = tier
-  GltfContainer.createOrReplace(swordModel, { src: `models/sword_${tier}.glb`, visibleMeshesCollisionMask: 0, invisibleMeshesCollisionMask: 0 })
+  if (me) setNinjaModel(me, tier)
 }
 function applyStats() {
   S = swordStats(G.sword)
@@ -321,6 +412,7 @@ export function slash() {
   }
   queued = false
   cool = S.cooldown
+  if (me) me.slashT = 0.42
   const p = playerPos()
   const head = p.y + 1.8
   slashFx(V(p.x, head + 0.6, p.z))
@@ -614,6 +706,8 @@ export function setupGame() {
   lookE = ent(undefined, V(ARENA.x, 4, ARENA.z))
   VirtualCamera.create(camE, { lookAtEntity: lookE, defaultTransition: { transitionMode: VirtualCamera.Transition.Time(0.7) } })
   B.root = ent(undefined, V(ARENA.x, 30, ARENA.z))
+  solidE = ent(undefined, HIDE)
+  MeshCollider.setBox(solidE, ColliderLayer.CL_PHYSICS)
   debris = new Pool(null, 54)
   dust = new Pool('models/dust.glb', 30)
   sparks = new Pool('models/spark.glb', 8)
@@ -621,11 +715,7 @@ export function setupGame() {
   markE = ent(undefined, HIDE, Quaternion.fromEulerDegrees(90, 0, 0))
   MeshRenderer.setPlane(markE)
   for (let i = 0; i < 6; i++) floats.push(text(HIDE, '', 3, '#FFD86A', { billboard: true, outline: '#2A1A00' }))
-  // the sword in your right hand
-  swordE = engine.addEntity()
-  Transform.create(swordE)
-  AvatarAttach.create(swordE, { anchorPointId: AvatarAnchorPointType.AAPT_RIGHT_HAND })
-  swordModel = ent(undefined, V(0, 0, 0), Quaternion.fromEulerDegrees(0, 0, 0), V(1, 1, 1), swordE)
+  setupNinjas()
   applyStats()
   spawnBuilding(1, true)
   engine.addSystem(step)
