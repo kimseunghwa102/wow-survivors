@@ -31,8 +31,8 @@ y = float(sys.argv[sys.argv.index('--') + 2]) if '--' in sys.argv else 6.0
 for k, h in enumerate(B[t]['floors']):
     place(f'b{t}_{k}', (L.ARENA[0], y, L.ARENA[1])); y += h
 w = bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True
-w.node_tree.nodes['Background'].inputs['Color'].default_value = (0.5, 0.7, 1.0, 1); w.node_tree.nodes['Background'].inputs['Strength'].default_value = float(os.environ.get('SKY', '0.8'))
-sun = bpy.data.objects.new('sun', bpy.data.lights.new('sun', 'SUN')); sun.data.energy = 4; sc.collection.objects.link(sun); sun.rotation_euler = (0.6, 0.2, 2.2)
+w.node_tree.nodes['Background'].inputs['Color'].default_value = tuple(map(float, os.environ.get('SKYC', '0.5,0.7,1.0').split(','))) + (1,); w.node_tree.nodes['Background'].inputs['Strength'].default_value = float(os.environ.get('SKY', '0.8'))
+sun = bpy.data.objects.new('sun', bpy.data.lights.new('sun', 'SUN')); sun.data.energy = float(os.environ.get('SUNE', '4')); sc.collection.objects.link(sun); sun.rotation_euler = (0.6, 0.2, 2.2)
 cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); sc.collection.objects.link(cam); sc.camera = cam; cam.data.lens = 18
 from mathutils import Vector
 eye, look = tuple(map(float, os.environ.get('EYE','48,2,-16').split(','))), tuple(map(float, os.environ.get('LOOK','48,16,0').split(',')))

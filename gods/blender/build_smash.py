@@ -1427,6 +1427,7 @@ def town_mats(M):
     M.add('chochinW', '#FFF2D8', emit='#FFE0A0', strength=1.8)
     M.add('vendGlow', '#DDEEFF', emit='#BFE0FF', strength=1.6)
     M.add('lampG', '#FFF4D0', emit='#FFE6A0', strength=3)
+    korea_mats(M)
 
 
 def frame_to_world(x0, z0, x1, z1, face):
@@ -1608,14 +1609,374 @@ def machiya(B, F, u0, w, d, floors, rng):
     colfaces(B, [F(*p) for p in pts], [[0, 1, 2, 3], [3, 2, 4, 5], [5, 4, 6, 7], [0, 3, 5, 7], [1, 6, 4, 2], [0, 7, 6, 1]])
 
 
+# ───────────── Korean street (hanok shops, Euljiro neon, the Korean BBQ restaurant) ─────────────
+import korea as K
+KTEX = {}
+NEON_COL = ['#3CFF78', '#FF3CAA', '#FF463C', '#5AAAFF', '#FFD246', '#BE6EFF']
+
+
+def korea_mats(M):
+    KTEX.update(K.make_all(os.path.join(C.TEX_DIR, 'korea')))
+    M.add('giwa', '#ffffff', rough=0.55, metal=0.1)
+    M.add('giwaD', '#3A3D44', rough=0.5)
+    M.add('tileEnd', '#ffffff', rough=0.6)
+    M.add('dancheong', '#ffffff', rough=0.7)
+    M.add('kred', '#6E2A1C', rough=0.7)
+    M.add('kgreen', '#2E7A62', rough=0.7)
+    M.add('ondol', '#D8A860', rough=0.5)
+    M.add('changho', '#ffffff', emit='#FFD8A0', strength=1.0)
+    M.add('taegeuk', '#ffffff', emit='#FFE0B0', strength=0.9)
+    M.add('menuB', '#ffffff', emit='#FFFFFF', strength=0.8)
+    M.add('acunit', '#C8CCD0', rough=0.6, metal=0.2)
+    M.add('pipe', '#8A8E94', rough=0.4, metal=0.6)
+    M.add('steelT', '#9AA0A6', rough=0.3, metal=0.9)
+    M.add('grate', '#2A2A2C', rough=0.4, metal=0.8)
+    M.add('coal', '#FF5A1E', emit='#FF6A20', strength=4.0)
+    M.add('stoolR', '#C8281E', rough=0.5)
+    M.add('soju', '#2E9A4E', rough=0.1, alpha=0.85)
+    M.add('kimchi', '#D8402A', rough=0.6)
+    M.add('rice', '#F6F4EE', rough=0.7)
+    M.add('greenV', '#4E9A3A', rough=0.7)
+    M.add('neonFrame', '#141418', rough=0.5, metal=0.4)
+    M.add('chorongR', '#D8282A', emit='#FF4030', strength=1.6)
+    M.add('chorongB', '#2848B8', emit='#3050E0', strength=1.2)
+    for k in ('giwa', 'dancheong', 'tileEnd', 'changho', 'taegeuk', 'menuB'):
+        pass
+    _tex(M, 'giwa', KTEX['giwa'])
+    _tex(M, 'tileEnd', KTEX['tileends'])
+    _tex(M, 'dancheong', KTEX['dancheong'])
+    _tex(M, 'changho', KTEX['changho'], emit=True)
+    _tex(M, 'taegeuk', KTEX['taegeuk'], emit=True)
+    _tex(M, 'menuB', KTEX['menu'], emit=True)
+    M.add('meatR', '#ffffff', rough=0.5, tex=KTEX['meatR'], tile=0.3)
+    M.add('meatC', '#ffffff', rough=0.5, tex=KTEX['meatC'], tile=0.3)
+    for i in range(len(K.SHOP_NAMES)):
+        M.add(f'ksign{i}', '#ffffff', rough=0.6, emit='#ffffff', strength=0.25, tex=KTEX[f'ksign{i}'], emit_tex=True)
+        M.add(f'kneon{i}', '#ffffff', emit='#ffffff', strength=2.2, tex=KTEX[f'kneon{i}'], emit_tex=True)
+    M.add('ksignR', '#ffffff', rough=0.6, emit='#ffffff', strength=0.35, tex=KTEX['ksignR'], emit_tex=True)
+
+
+def _tex(M, name, path, emit=False):
+    """hook an image into an existing material (explicit-UV quads use it 0..1)"""
+    m = bpy.data.materials[name]
+    nt = m.node_tree
+    bsdf = nt.nodes.get('Principled BSDF')
+    tn = nt.nodes.new('ShaderNodeTexImage')
+    tn.image = bpy.data.images.load(path)
+    nt.links.new(tn.outputs['Color'], bsdf.inputs['Base Color'])
+    if emit:
+        nt.links.new(tn.outputs['Color'], bsdf.inputs['Emission Color'])
+
+
+def kq(B, F, pts, m, uv=((0, 0), (1, 0), (1, 1), (0, 1)), both=True, back=None):
+    """a quad in a row's frame with explicit UVs; `both` adds the reverse face (same UVs mirrored)"""
+    V = [F(*p) for p in pts]
+    B.faces(B.a(m), V, [[0, 1, 2, 3]], uvs=[list(uv)])
+    if both:
+        B.faces(B.a(back or m), V, [[3, 2, 1, 0]], uvs=[[uv[1], uv[0], uv[3], uv[2]][::-1][::-1] if back else [uv[3], uv[2], uv[1], uv[0]]])
+
+
+def neon_sign(B, F, u, y0, i, h=2.6, out=1.0):
+    """an Euljiro vertical neon sign sticking out from the facade, readable from both directions along the street"""
+    v0, v1 = -0.12, -0.12 - out
+    lbox(B, F, u, y0 + h / 2, (v0 + v1) / 2, 0.14, h + 0.12, out + 0.08, 'neonFrame')
+    m = f'kneon{i % len(K.SHOP_NAMES)}'
+    for s in (-1, 1):
+        uu = u + s * 0.075
+        a, b = (v0, v1) if s > 0 else (v1, v0)
+        B.faces(B.a(m), [F(uu, y0, a), F(uu, y0, b), F(uu, y0 + h, b), F(uu, y0 + h, a)], [[0, 1, 2, 3] if s > 0 else [3, 2, 1, 0]],
+                uvs=[[(0, 0), (1, 0), (1, 1), (0, 1)] if s > 0 else [(1, 1), (0, 1), (0, 0), (1, 0)]])
+    lbox(B, F, u, y0 + h + 0.1, v0 - 0.1, 0.05, 0.05, 0.3, 'pipe')
+    lbox(B, F, u, y0 - 0.1, v0 - 0.1, 0.05, 0.05, 0.3, 'pipe')
+
+
+def giwa_roof(B, F, u0, w, y, d, rid, top):
+    """a Korean tiled roof seen from the street: a curved front slope (flatter at the eave), the eave corners lifted
+    (cheoma), a row of white tile ends along the eave, a dark ridge with raised ends, a plain back slope"""
+    N = 8
+    lift = lambda u: 0.35 * ((2 * (u - (u0 + w / 2)) / (w + 0.5)) ** 4)
+    ue = [u0 - 0.25 + (w + 0.5) * k / N for k in range(N + 1)]
+    prof = [(-1.15, 0.0), (-0.35, 0.42), (rid, top)]
+    for k in range(N):
+        ua, ub = ue[k], ue[k + 1]
+        for j in range(2):
+            (va, ya), (vb, yb) = prof[j], prof[j + 1]
+            la, lb = (lift(ua), lift(ub)) if j == 0 else (0, 0)
+            la2, lb2 = (lift(ua) * 0.3, lift(ub) * 0.3) if j == 0 else (0, 0)
+            sa = 0 if j == 0 else 0.9
+            sb = sa + math.hypot(vb - va, yb - ya)
+            kq(B, F, [(ua, y + ya + la, va), (ub, y + ya + lb, va), (ub, y + yb + lb2, vb), (ua, y + yb + la2, vb)], 'giwa',
+               uv=((ua / 0.5, sa / 0.5), (ub / 0.5, sa / 0.5), (ub / 0.5, sb / 0.5), (ua / 0.5, sb / 0.5)), both=True, back='giwaD')
+        # the tile ends: a strip hanging under the eave edge
+        kq(B, F, [(ua, y - 0.16 + lift(ua), -1.17), (ub, y - 0.16 + lift(ub), -1.17), (ub, y + 0.02 + lift(ub), -1.17), (ua, y + 0.02 + lift(ua), -1.17)],
+           'tileEnd', uv=((ua / 0.5, 0), (ub / 0.5, 0), (ub / 0.5, 1), (ua / 0.5, 1)), both=False)
+    kq(B, F, [(u0 - 0.25, y + top, rid), (u0 + w + 0.25, y + top, rid), (u0 + w + 0.25, y, d + 0.2), (u0 - 0.25, y, d + 0.2)], 'giwaD')
+    lbox(B, F, u0 + w / 2, y + top + 0.12, rid, w + 0.2, 0.28, 0.36, 'giwaD')
+    lbox(B, F, u0 + w / 2, y + top + 0.28, rid, w + 0.1, 0.06, 0.2, 'tileEnd')
+    for s in (-1, 1):
+        x, yy, z = F(u0 + w / 2 + s * (w / 2 + 0.05), y + top + 0.35, rid)
+        lbox(B, F, u0 + w / 2 + s * (w / 2 + 0.02), y + top + 0.32, rid, 0.3, 0.42, 0.4, 'giwaD')
+    # gable ends
+    for uu in (u0 + 0.06, u0 + w - 0.06):
+        B.faces(B.a('plaster'), [F(uu, y, -0.3), F(uu, y, d - 0.3), F(uu, y + top - 0.1, rid)], [[0, 1, 2], [2, 1, 0]])
+
+
+def kroom(B, F, u0, w, d, fh, rng):
+    """the ground floor room of a Korean shop: ondol floor, plaster walls, wooden ceiling, a soban with side dishes,
+    a lit lattice screen at the back, a silk lantern"""
+    ua, ub = u0 + 0.12, u0 + w - 0.12
+    va, vb = 0.6, d - 0.05
+    uc = u0 + w / 2
+
+    def quad(pts, m):
+        B.faces(B.a(m), [F(*p) for p in pts], [[0, 1, 2, 3], [3, 2, 1, 0]])
+    quad([(ua, 0, va), (ua, 0, vb), (ua, fh, vb), (ua, fh, va)], 'plasterB')
+    quad([(ub, 0, va), (ub, 0, vb), (ub, fh, vb), (ub, fh, va)], 'plasterB')
+    quad([(ua, 0, vb), (ub, 0, vb), (ub, fh, vb), (ua, fh, vb)], 'plasterB')
+    quad([(ua, 0, va), (uc - 0.6, 0, va), (uc - 0.6, fh, va), (ua, fh, va)], 'plasterB')
+    quad([(uc + 0.6, 0, va), (ub, 0, va), (ub, fh, va), (uc + 0.6, fh, va)], 'plasterB')
+    quad([(uc - 0.6, 2.2, va), (uc + 0.6, 2.2, va), (uc + 0.6, fh, va), (uc - 0.6, fh, va)], 'plasterB')
+    quad([(ua, fh - 0.06, va), (ub, fh - 0.06, va), (ub, fh - 0.06, vb), (ua, fh - 0.06, vb)], 'woodM')
+    quad([(ua, 0.16, va), (ub, 0.16, va), (ub, 0.16, vb), (ua, 0.16, vb)], 'ondol')
+    lbox(B, F, uc, 0.08, va + 0.05, w - 0.3, 0.16, 0.1, 'woodD')
+    lbox(B, F, uc, fh - 0.25, (va + vb) / 2, w - 0.3, 0.12, 0.12, 'woodM')
+    sw = min(2.4, w - 1.2)
+    kq(B, F, [(uc - 0.4 - sw / 2, 0.5, vb - 0.03), (uc - 0.4 + sw / 2, 0.5, vb - 0.03), (uc - 0.4 + sw / 2, 2.2, vb - 0.03), (uc - 0.4 - sw / 2, 2.2, vb - 0.03)],
+       'changho', uv=((0, 0), (sw / 0.8, 0), (sw / 0.8, 2.1), (0, 2.1)), both=False)
+    vm = (va + vb) / 2
+    x, y, z = F(uc, 0.16, vm)
+    B.cyl(x, y, z, 0.5, 0.32, 'woodM', seg=12)
+    for k, mm in enumerate(('kimchi', 'rice', 'greenV', 'kimchi', 'rice')):
+        a = k * 1.25
+        B.cyl(x + math.cos(a) * 0.28, 0.48, z + math.sin(a) * 0.28, 0.08, 0.05, mm, seg=8)
+    for dv in (-0.75, 0.75):
+        lbox(B, F, uc, 0.22, vm + dv, 0.5, 0.08, 0.45, ('noren2', 'indigo')[int(rng.random() * 2)])
+    x, y, z = F(uc, fh - 0.8, vm)
+    B.cyl(x, y, z, 0.2, 0.36, 'chorongR', seg=10)
+    B.cyl(x, y + 0.36, z, 0.2, 0.1, 'chorongB', seg=10)
+
+
+def hanok(B, F, u0, w, d, floors, rng, idx):
+    """one Korean shop house: dancheong-painted posts and beams, lit lattice windows, a wooden name board,
+    an Euljiro neon sign, AC units + pipes on the upper floors, a curved giwa roof with white tile ends"""
+    fh = 3.0
+    uc = u0 + w / 2
+    for f in range(floors):
+        y = f * fh
+        if f == 0:
+            kroom(B, F, u0, w, d, fh, rng)
+        else:
+            lbox(B, F, uc, y + fh / 2, d / 2 + 0.3, w - 0.1, fh, d - 0.6, ('plaster', 'plasterB')[int(rng.random() * 2)])
+        for q in (u0 + 0.14, u0 + w - 0.14):
+            lbox(B, F, q, y + fh / 2, 0.25, 0.26, fh, 0.26, 'kred')
+        # painted beam across the top of each storey
+        kq(B, F, [(u0, y + fh - 0.42, 0.1), (u0 + w, y + fh - 0.42, 0.1), (u0 + w, y + fh - 0.06, 0.1), (u0, y + fh - 0.06, 0.1)], 'dancheong',
+           uv=((0, 0), (w / 1.4, 0), (w / 1.4, 1), (0, 1)), both=False)
+        lbox(B, F, uc, y + fh - 0.24, 0.2, w, 0.38, 0.16, 'kgreen')
+        if f == 0:
+            # stone plinth, big lit lattice windows either side of the open door, the door leaf swung open
+            for (a, b) in ((u0 + 0.28, uc - 0.62), (uc + 0.62, u0 + w - 0.28)):
+                if b - a < 0.3:
+                    continue
+                lbox(B, F, (a + b) / 2, 0.3, 0.3, b - a, 0.6, 0.12, 'stone')
+                kq(B, F, [(a, 0.6, 0.24), (b, 0.6, 0.24), (b, 2.25, 0.24), (a, 2.25, 0.24)], 'changho',
+                   uv=((0, 0), ((b - a) / 0.8, 0), ((b - a) / 0.8, 2.0), (0, 2.0)), both=False)
+            lbox(B, F, uc, 2.3, 0.28, w - 0.3, 0.1, 0.1, 'kred')
+            lbox(B, F, uc - 0.95, 1.1, 0.0, 0.06, 2.1, 0.7, 'woodL')
+            lbox(B, F, uc, 0.06, -0.15, 1.6, 0.12, 0.5, 'stone')
+            if rng.random() > 0.4:
+                pu = u0 + 0.6
+                lbox(B, F, pu, 0.25, -0.3, 0.45, 0.5, 0.45, 'pot')
+                lbox(B, F, pu, 0.7, -0.3, 0.55, 0.45, 0.55, 'leaf')
+            # the wooden name board over the door
+            sw = min(2.8, w - 0.8)
+            si = idx % len(K.SHOP_NAMES)
+            lbox(B, F, uc, fh + 0.05, -0.02, sw + 0.12, 0.8, 0.08, 'woodD')
+            kq(B, F, [(uc - sw / 2, fh - 0.32, -0.07), (uc + sw / 2, fh - 0.32, -0.07), (uc + sw / 2, fh + 0.42, -0.07), (uc - sw / 2, fh + 0.42, -0.07)],
+               f'ksign{si}', both=False)
+            # silk lanterns
+            for q in (u0 + 0.6, u0 + w - 0.6):
+                x, yy, z = F(q, 2.2, -0.35)
+                B.cyl(x, yy - 0.3, z, 0.16, 0.42, 'chorongR', seg=8)
+                B.cyl(x, yy + 0.12, z, 0.16, 0.08, 'chorongB', seg=8)
+                B.box(x, yy + 0.3, z, 0.03, 0.2, 0.03, 'woodD')
+        else:
+            # lit lattice windows, an AC unit, a pipe running up
+            ww = min(2.2, w - 1.4)
+            kq(B, F, [(uc - ww / 2, y + 0.8, 0.27), (uc + ww / 2, y + 0.8, 0.27), (uc + ww / 2, y + 2.2, 0.27), (uc - ww / 2, y + 2.2, 0.27)], 'changho',
+               uv=((0, 0), (ww / 0.7, 0), (ww / 0.7, 2.0), (0, 2.0)), both=False)
+            lbox(B, F, uc, y + 0.75, 0.24, ww + 0.2, 0.1, 0.12, 'woodD')
+            if rng.random() > 0.35:
+                au = u0 + w - 0.75 if rng.random() > 0.5 else u0 + 0.75
+                lbox(B, F, au, y + 0.6, 0.0, 0.8, 0.55, 0.32, 'acunit')
+                lbox(B, F, au, y + 0.6, -0.17, 0.5, 0.42, 0.02, 'grate')
+            if rng.random() > 0.5:
+                x, yy, z = F(u0 + 0.35, y, 0.16)
+                B.cyl(x, yy, z, 0.04, fh, 'pipe', seg=6)
+    y = floors * fh
+    if rng.random() > 0.3 and w >= 3.5:
+        neon_sign(B, F, u0 + 0.45 if rng.random() > 0.5 else u0 + w - 0.45, fh + 0.5, idx * 7 + 3, h=min(2.8, y - fh - 0.6), out=0.95)
+    rid = d * 0.5 + 0.3
+    giwa_roof(B, F, u0, w, y, d, rid, 1.75)
+    # colliders: identical to the old town houses (checked by the wedge simulation)
+    back = d + (1.85 if CASTLE_BEHIND[0] else 0.2)
+    lcol(B, F, u0, u0 + 0.16, 0, fh, 0.2, back)
+    lcol(B, F, u0 + w - 0.16, u0 + w, 0, fh, 0.2, back)
+    lcol(B, F, u0, u0 + w, 0, fh, d - 0.08, back)
+    lcol(B, F, u0, uc - 0.62, 0, fh, 0.2, 0.62)
+    lcol(B, F, uc + 0.62, u0 + w, 0, fh, 0.2, 0.62)
+    lcol(B, F, uc - 0.62, uc + 0.62, 2.25, fh, 0.2, 0.62)
+    lcol(B, F, u0 + 0.16, u0 + w - 0.16, 0, 0.16, 0.62, d - 0.08)
+    lcol(B, F, u0, u0 + w, fh - 0.08, y, 0.2, back)
+    pts = [(u0 - 0.1, y, -0.8), (u0 + w + 0.1, y, -0.8), (u0 + w + 0.1, y + 1.75, rid), (u0 - 0.1, y + 1.75, rid),
+           (u0 + w + 0.1, y + 1.75, back), (u0 - 0.1, y + 1.75, back), (u0 + w + 0.1, y, back), (u0 - 0.1, y, back)]
+    colfaces(B, [F(*p) for p in pts], [[0, 1, 2, 3], [3, 2, 4, 5], [5, 4, 6, 7], [0, 3, 5, 7], [1, 6, 4, 2], [0, 7, 6, 1]])
+
+
+GRILLS = []
+
+
+def grill_table(B, F, u, v, rng):
+    """a round steel BBQ table: charcoal glowing in the middle, a grate, pork belly on it, side dishes, soju,
+    an exhaust hood on a silver pipe from the ceiling, four red stools"""
+    x, _, z = F(u, 0, v)
+    B.cyl(x, 0.16, z, 0.09, 0.56, 'steelT', seg=10)
+    B.cyl(x, 0.72, z, 0.62, 0.05, 'steelT', seg=20)
+    B.cyl(x, 0.68, z, 0.24, 0.1, 'grate', seg=14)
+    B.cyl(x, 0.74, z, 0.2, 0.03, 'coal', seg=14)
+    B.ring(x, 0.79, z, 0.19, 0.23, 0.02, 'grate', seg=18)
+    for k in range(5):
+        B.box(x - 0.16 + k * 0.08, 0.795, z, 0.012, 0.012, 0.38, 'grate')
+    for k in range(4):
+        B.box(x - 0.09 + (k % 2) * 0.18, 0.815, z - 0.07 + (k // 2) * 0.14, 0.14, 0.02, 0.07, 'meatR' if k % 3 else 'meatC', yaw=rng.random() * 20)
+    for k, mm in enumerate(('kimchi', 'greenV', 'rice', 'kimchi', 'greenV', 'rice')):
+        a = k * math.pi / 3 + 0.3
+        B.cyl(x + math.cos(a) * 0.43, 0.77, z + math.sin(a) * 0.43, 0.07, 0.04, mm, seg=8)
+    B.cyl(x + 0.3, 0.77, z + 0.3, 0.04, 0.22, 'soju', seg=8)
+    B.cyl(x + 0.3, 0.99, z + 0.3, 0.018, 0.05, 'greenV', seg=6)
+    B.cyl(x, 1.75, z, 0.32, 0.35, 'steelT', seg=14, r_top=0.12)
+    B.cyl(x, 2.1, z, 0.1, 1.5, 'steelT', seg=10)
+    for k in range(4):
+        a = k * math.pi / 2 + math.pi / 4
+        B.cyl(x + math.cos(a) * 0.85, 0.0, z + math.sin(a) * 0.85, 0.18, 0.44, 'stoolR', seg=10)
+    B.collider(x - 0.62, 0, z - 0.62, x + 0.62, 0.77, z + 0.62)
+    GRILLS.append((round(x, 2), round(z, 2)))
+
+
+def restaurant(B, F, u0, w, d, rng):
+    """한국식당 — the Korean BBQ restaurant: hanok front with a gabled entrance canopy and hanging lantern, a carved name
+    board, taegeuk windows, flower pots; inside a wooden floor, wainscot, menu board, kitchen pass, six grill tables"""
+    fh = 4.0
+    uc = u0 + w / 2
+    ua, ub = u0 + 0.15, u0 + w - 0.15
+    va, vb = 0.5, d - 0.05
+
+    def quad(pts, m):
+        B.faces(B.a(m), [F(*p) for p in pts], [[0, 1, 2, 3], [3, 2, 1, 0]])
+    # inside shell
+    for (p, m) in (([(ua, 0, va), (ua, 0, vb), (ua, fh, vb), (ua, fh, va)], 'plasterB'), ([(ub, 0, va), (ub, 0, vb), (ub, fh, vb), (ub, fh, va)], 'plasterB'),
+                   ([(ua, 0, vb), (ub, 0, vb), (ub, fh, vb), (ua, fh, vb)], 'plasterB'),
+                   ([(ua, fh - 0.05, va), (ub, fh - 0.05, va), (ub, fh - 0.05, vb), (ua, fh - 0.05, vb)], 'woodM'),
+                   ([(ua, 0.05, va), (ub, 0.05, va), (ub, 0.05, vb), (ua, 0.05, vb)], 'woodL')):
+        quad(p, m)
+    for uu in (ua + 0.03, ub - 0.03):
+        lbox(B, F, uu, 0.55, (va + vb) / 2, 0.04, 1.0, vb - va, 'woodM')
+    lbox(B, F, uc, 0.55, vb - 0.03, w - 0.3, 1.0, 0.04, 'woodM')
+    for k in range(int(w / 1.6) + 1):
+        lbox(B, F, ua + k * 1.6, fh - 0.2, (va + vb) / 2, 0.16, 0.24, vb - va, 'woodD')
+    # menu board + kitchen pass on the back wall
+    kq(B, F, [(uc - 2.6, 1.9, vb - 0.06), (uc + 0.4, 1.9, vb - 0.06), (uc + 0.4, 3.4, vb - 0.06), (uc - 2.6, 3.4, vb - 0.06)], 'menuB', both=False)
+    lbox(B, F, uc + 2.6, 1.1, vb - 0.4, 3.0, 1.1, 0.7, 'woodD')
+    lbox(B, F, uc + 2.6, 1.68, vb - 0.4, 3.1, 0.06, 0.8, 'steelT')
+    kq(B, F, [(uc + 1.3, 1.75, vb - 0.06), (uc + 3.9, 1.75, vb - 0.06), (uc + 3.9, 2.8, vb - 0.06), (uc + 1.3, 2.8, vb - 0.06)], 'changho',
+       uv=((0, 0), (3, 0), (3, 1.3), (0, 1.3)), both=False)
+    B.collider(*[min(F(uc + 1.05, 0, vb - 0.8)[i], F(uc + 4.15, 0, vb)[i]) if i != 1 else 0 for i in range(3)],
+               *[max(F(uc + 1.05, 0, vb - 0.8)[i], F(uc + 4.15, 0, vb)[i]) if i != 1 else 1.7 for i in range(3)])
+    # lanterns inside
+    for k in range(4):
+        x, y, z = F(ua + (k + 0.5) * (ub - ua) / 4, fh - 0.7, (va + vb) / 2 - 0.6)
+        B.cyl(x, y, z, 0.22, 0.4, 'chorongR' if k % 2 else 'lampG', seg=10)
+    # six grill tables in two rows
+    cols = [ua + (ub - ua) * t for t in (0.17, 0.45, 0.73)]
+    for cu in cols:
+        for cv in (va + 1.35, va + 3.25):
+            if cv + 0.9 < vb - 0.9 or cu < uc:
+                grill_table(B, F, cu, cv, rng)
+    # front: posts, plinth, taegeuk windows, the door
+    for q in (u0 + 0.15, u0 + w - 0.15, uc - 0.9, uc + 0.9):
+        lbox(B, F, q, fh / 2, 0.25, 0.3, fh, 0.3, 'kred')
+    for (a, b) in ((u0 + 0.3, uc - 1.05), (uc + 1.05, u0 + w - 0.3)):
+        lbox(B, F, (a + b) / 2, 0.35, 0.3, b - a, 0.7, 0.14, 'stone')
+        n = max(1, int((b - a) / 2.0))
+        for k in range(n):
+            pa, pb = a + (b - a) * k / n, a + (b - a) * (k + 1) / n
+            kq(B, F, [(pa, 0.7, 0.24), (pb, 0.7, 0.24), (pb, 2.7, 0.24), (pa, 2.7, 0.24)], 'taegeuk')
+            lbox(B, F, pb, 1.7, 0.24, 0.08, 2.0, 0.1, 'woodD')
+        quad([(a, 2.75, 0.3), (b, 2.75, 0.3), (b, fh, 0.3), (a, fh, 0.3)], 'plaster')
+    quad([(uc - 0.9, 2.6, 0.3), (uc + 0.9, 2.6, 0.3), (uc + 0.9, fh, 0.3), (uc - 0.9, fh, 0.3)], 'plaster')
+    kq(B, F, [(u0, fh - 0.45, 0.12), (u0 + w, fh - 0.45, 0.12), (u0 + w, fh - 0.05, 0.12), (u0, fh - 0.05, 0.12)], 'dancheong',
+       uv=((0, 0), (w / 1.4, 0), (w / 1.4, 1), (0, 1)), both=False)
+    for k in range(int(w / 0.7)):   # carved bracket ends (gongpo) under the eave
+        lbox(B, F, u0 + 0.35 + k * 0.7, fh + 0.1, -0.05, 0.16, 0.22, 0.5, 'kgreen')
+        lbox(B, F, u0 + 0.35 + k * 0.7, fh + 0.1, -0.31, 0.1, 0.1, 0.04, 'kred')
+    # the main name board on the front wall
+    kq(B, F, [(uc - 2.4, fh + 0.5, -0.12), (uc + 2.4, fh + 0.5, -0.12), (uc + 2.4, fh + 1.9, -0.12), (uc - 2.4, fh + 1.9, -0.12)], 'ksignR', both=False)
+    lbox(B, F, uc, fh + 1.2, -0.06, 5.0, 1.6, 0.1, 'woodD')
+    lbox(B, F, uc, fh + 1.2, d / 2, w - 0.2, 2.4, d - 0.6, 'plaster')
+    # the gabled entrance canopy with a hanging lantern
+    cy = 3.05
+    for s in (-1, 1):
+        lbox(B, F, uc + s * 1.1, cy / 2, -1.6, 0.18, cy, 0.18, 'kred')
+        kq(B, F, [(uc, cy + 0.9, -2.0), (uc, cy + 0.9, 0.25), (uc + s * 1.55, cy, 0.25), (uc + s * 1.55, cy, -2.0)], 'giwa',
+           uv=((0, 0), (4.5, 0), (4.5, 3.6), (0, 3.6)), back='giwaD')
+    lbox(B, F, uc, cy + 0.95, -0.9, 0.22, 0.16, 2.4, 'giwaD')
+    lbox(B, F, uc, cy - 0.15, -1.6, 2.4, 0.22, 0.22, 'kgreen')
+    x, y, z = F(uc, cy - 0.7, -1.2)
+    B.cyl(x, y, z, 0.24, 0.48, 'chorongR', seg=12)
+    B.cyl(x, y + 0.48, z, 0.24, 0.1, 'chorongB', seg=12)
+    B.box(x, y + 0.75, z, 0.03, 0.3, 0.03, 'woodD')
+    for q in (u0 + 0.7, u0 + w - 0.7, uc - 1.6, uc + 1.6):
+        lbox(B, F, q, 0.25, -0.35, 0.5, 0.5, 0.5, 'pot')
+        x, y, z = F(q, 0.5, -0.35)
+        B.sphere(x, y + 0.25, z, 0.32, 'leaf', lon=8, lat=5)
+        B.sphere(x + 0.1, y + 0.45, z, 0.12, 'chorongR', lon=6, lat=4)
+    y = fh + 2.4
+    giwa_roof(B, F, u0, w, y, d, d * 0.5 + 0.3, 2.2)
+    # colliders
+    back = d + (1.85 if CASTLE_BEHIND[0] else 0.2)
+    lcol(B, F, u0, u0 + 0.2, 0, fh, 0.2, back)
+    lcol(B, F, u0 + w - 0.2, u0 + w, 0, fh, 0.2, back)
+    lcol(B, F, u0, u0 + w, 0, fh, d - 0.08, back)
+    lcol(B, F, u0, uc - 0.92, 0, fh, 0.15, 0.4)
+    lcol(B, F, uc + 0.92, u0 + w, 0, fh, 0.15, 0.4)
+    lcol(B, F, uc - 0.92, uc + 0.92, 2.6, fh, 0.15, 0.4)
+    lcol(B, F, u0, u0 + w, fh - 0.05, y, 0.15, back)
+    for s in (-1, 1):
+        lcol(B, F, uc + s * 1.1 - 0.12, uc + s * 1.1 + 0.12, 0, cy, -1.72, -1.48)
+    rid = d * 0.5 + 0.3
+    pts = [(u0 - 0.1, y, -0.8), (u0 + w + 0.1, y, -0.8), (u0 + w + 0.1, y + 2.2, rid), (u0 - 0.1, y + 2.2, rid),
+           (u0 + w + 0.1, y + 2.2, back), (u0 - 0.1, y + 2.2, back), (u0 + w + 0.1, y, back), (u0 - 0.1, y, back)]
+    colfaces(B, [F(*p) for p in pts], [[0, 1, 2, 3], [3, 2, 4, 5], [5, 4, 6, 7], [0, 3, 5, 7], [1, 6, 4, 2], [0, 7, 6, 1]])
+
+
 def build_town(M, P):
     rng = np.random.default_rng(31)
-    for (x0, z0, x1, z1, face) in L.ROWS:
+    idx = 0
+    for ri, (x0, z0, x1, z1, face) in enumerate(L.ROWS):
         F, length, depth = frame_to_world(x0, z0, x1, z1, face)
         u = 0.0
         while u < length - 3.0:
+            if ri == L.RESTO[0] and abs(u - L.RESTO[1]) < 0.01:
+                mid = F(u + L.RESTO[2] / 2, 0, depth / 2)
+                bk = F(u + L.RESTO[2] / 2, 0, depth + 1.0)
+                CASTLE_BEHIND[0] = L.edge_dist(bk[0], bk[2]) < 1.6
+                restaurant(P.at(mid[0], mid[2]), F, u + 0.05, L.RESTO[2] - 0.1, depth, rng)
+                u += L.RESTO[2]
+                continue
             w = 4.0 + rng.random() * 2.0
             w = min(w, length - u)
+            if ri == L.RESTO[0] and u < L.RESTO[1] < u + w + 3.0:
+                w = L.RESTO[1] - u
             # keep every house inside one parcel
             a, b = F(u, 0, 0), F(u + w, 0, depth)
             pa, pb = (math.floor(min(a[0], b[0]) / 16), math.floor(min(a[2], b[2]) / 16)), (math.floor((max(a[0], b[0]) - 0.01) / 16), math.floor((max(a[2], b[2]) - 0.01) / 16))
@@ -1638,7 +1999,8 @@ def build_town(M, P):
             bk = F(u + w / 2, 0, depth + 1.0)
             CASTLE_BEHIND[0] = L.edge_dist(bk[0], bk[2]) < 1.6
             if w >= 3.0:
-                machiya(B, F, u + 0.05, w - 0.1, depth, 2 if rng.random() > 0.25 else 3, rng)
+                hanok(B, F, u + 0.05, w - 0.1, depth, 2 if rng.random() > 0.25 else 3, rng, idx)
+                idx += 1
             u += w
     # the west street: asphalt, curbs, a centre line
     rx0, rx1, rz0, rz1 = L.ROAD

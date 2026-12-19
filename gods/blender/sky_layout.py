@@ -99,6 +99,7 @@ ROWS = [
     (72.0, 2.0, 78.0, 14.0, 'w'),     # the east corner
     (18.2, -14.0, 24.0, 14.0, 'e'),   # the south-west block
 ]
+RESTO = (1, 12.0, 14.0)   # the Korean BBQ restaurant: row index, start along the row, width
 ROAD = (9.2, 13.9, 0.3, 47.0)          # the west street's asphalt: x0, x1, z0, z1
 POLES = [(13.5, z) for z in (4.0, 14.0, 24.0, 34.0, 44.0)] + [(x, 70.6) for x in (10.0, 26.0, 42.0, 58.0)]
 
