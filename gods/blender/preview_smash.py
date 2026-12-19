@@ -33,6 +33,10 @@ for k, h in enumerate(B[t]['floors']):
 w = bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True
 w.node_tree.nodes['Background'].inputs['Color'].default_value = tuple(map(float, os.environ.get('SKYC', '0.5,0.7,1.0').split(','))) + (1,); w.node_tree.nodes['Background'].inputs['Strength'].default_value = float(os.environ.get('SKY', '0.8'))
 sun = bpy.data.objects.new('sun', bpy.data.lights.new('sun', 'SUN')); sun.data.energy = float(os.environ.get('SUNE', '4')); sc.collection.objects.link(sun); sun.rotation_euler = (0.6, 0.2, 2.2)
+for i, p in enumerate(filter(None, os.environ.get('PLIGHTS', '').split(';'))):
+    x, y, z, e = map(float, p.split(','))
+    lo = bpy.data.objects.new(f'pl{i}', bpy.data.lights.new(f'pl{i}', 'POINT')); lo.data.energy = e; lo.data.color = (1.0, 0.82, 0.6); lo.data.shadow_soft_size = 0.5
+    sc.collection.objects.link(lo); lo.location = C.to_b((x, y, z))
 cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); sc.collection.objects.link(cam); sc.camera = cam; cam.data.lens = 18
 from mathutils import Vector
 eye, look = tuple(map(float, os.environ.get('EYE','48,2,-16').split(','))), tuple(map(float, os.environ.get('LOOK','48,16,0').split(',')))

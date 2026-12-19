@@ -1640,6 +1640,29 @@ def korea_mats(M):
     M.add('neonFrame', '#141418', rough=0.5, metal=0.4)
     M.add('chorongR', '#D8282A', emit='#FF4030', strength=1.6)
     M.add('chorongB', '#2848B8', emit='#3050E0', strength=1.2)
+    RT = K.make_resto(os.path.join(C.TEX_DIR, 'korea'))
+    M.add('planks', '#ffffff', rough=0.55)
+    _tex(M, 'planks', RT['planks'])
+    M.add('planksBox', '#ffffff', rough=0.55, tex=RT['planks'], tile=1.0)
+    M.add('floorT', '#ffffff', rough=0.4)
+    _tex(M, 'floorT', RT['floorT'])
+    M.add('grateM', '#ffffff', metal=0.9, rough=0.3, tex=RT['grateM'], clip=True)
+    M.add('bellyR', '#ffffff', rough=0.45)
+    _tex(M, 'bellyR', RT['bellyR'])
+    M.add('bellyC', '#ffffff', rough=0.45)
+    _tex(M, 'bellyC', RT['bellyC'])
+    M.add('coalT', '#ffffff', emit='#ffffff', strength=3.0)
+    _tex(M, 'coalT', RT['coalT'], emit=True)
+    M.add('charcoal', '#1C1612', rough=0.9)
+    M.add('woodC', '#7A4424', rough=0.6)
+    M.add('plateW', '#F4F2EE', rough=0.25)
+    M.add('ttuk', '#1E1A18', rough=0.5)
+    M.add('eggY', '#F2D46A', rough=0.6)
+    M.add('stew', '#9A5A2A', rough=0.6)
+    M.add('noodle', '#7A5E48', rough=0.6)
+    M.add('sprout', '#EEE6B8', rough=0.6)
+    M.add('cola', '#3A1A10', rough=0.1, alpha=0.9)
+    M.add('glassW', '#DDEEF4', rough=0.05, alpha=0.5)
     for k in ('giwa', 'dancheong', 'tileEnd', 'changho', 'taegeuk', 'menuB'):
         pass
     _tex(M, 'giwa', KTEX['giwa'])
@@ -1669,11 +1692,18 @@ def _tex(M, name, path, emit=False):
 
 
 def kq(B, F, pts, m, uv=((0, 0), (1, 0), (1, 1), (0, 1)), both=True, back=None):
-    """a quad in a row's frame with explicit UVs; `both` adds the reverse face (same UVs mirrored)"""
+    """a quad in a row's frame with explicit UVs; `both` adds a reverse face 8 mm behind it (coincident opposite faces
+    would share merged vertices and shade black)"""
     V = [F(*p) for p in pts]
     B.faces(B.a(m), V, [[0, 1, 2, 3]], uvs=[list(uv)])
     if both:
-        B.faces(B.a(back or m), V, [[3, 2, 1, 0]], uvs=[[uv[1], uv[0], uv[3], uv[2]][::-1][::-1] if back else [uv[3], uv[2], uv[1], uv[0]]])
+        P = np.array(V, float)
+        n = np.cross(P[1] - P[0], P[3] - P[0])
+        n = n / (np.linalg.norm(n) or 1)
+        V2 = [tuple(p - n * 0.008) for p in P]
+        V3 = [tuple(p + n * 0.008) for p in P]
+        # put the back face on whichever side is NOT the front face's visible side: test both, keep the one behind
+        B.faces(B.a(back or m), V2 if not COL_FLIP else V3, [[3, 2, 1, 0]], uvs=[[uv[3], uv[2], uv[1], uv[0]]])
 
 
 def neon_sign(B, F, u, y0, i, h=2.6, out=1.0):
@@ -1863,6 +1893,105 @@ def grill_table(B, F, u, v, rng):
     GRILLS.append((round(x, 2), round(z, 2)))
 
 
+def hdisc(B, x, y, z, r, m, seg=20, both=False):
+    """a horizontal disc with 0..1 UVs (for textured grates, coals, food tops)"""
+    V = [(x, y, z)] + [(x + math.cos(2 * math.pi * i / seg) * r, y, z + math.sin(2 * math.pi * i / seg) * r) for i in range(seg)]
+    uv0 = [(0.5, 0.5)] + [(0.5 + 0.5 * math.cos(2 * math.pi * i / seg), 0.5 + 0.5 * math.sin(2 * math.pi * i / seg)) for i in range(seg)]
+    F_, U_ = [], []
+    for i in range(seg):
+        j = 1 + (i + 1) % seg
+        F_.append([0, j, 1 + i])
+        U_.append([uv0[0], uv0[j], uv0[1 + i]])
+        if both:
+            F_.append([0, 1 + i, j])
+            U_.append([uv0[0], uv0[1 + i], uv0[j]])
+    B.faces(B.a(m), V, F_, uvs=U_)
+
+
+def hstrip(B, x, y, z, L, W, yaw, m):
+    """a flat textured strip (a slice of pork belly) lying on a surface"""
+    c, s_ = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+    P = [(-L / 2, -W / 2), (L / 2, -W / 2), (L / 2, W / 2), (-L / 2, W / 2)]
+    V = [(x + a * c - b * s_, y, z + a * s_ + b * c) for a, b in P]
+    B.faces(B.a(m), V, [[0, 3, 2, 1]], uvs=[[(0, 0), (0, 1), (1, 1), (1, 0)]])
+    B.faces(B.a(m), [(vx, y - 0.012, vz) for vx, _, vz in V], [[0, 1, 2, 3]], uvs=[[(0, 0), (1, 0), (1, 1), (0, 1)]])
+
+
+def wood_chair(B, x, z, face):
+    """a plain wooden restaurant chair, its back away from the table (face = direction to the table: +1/-1 along z)"""
+    B.box(x, 0.45, z, 0.42, 0.04, 0.42, 'woodC')
+    for dx in (-0.18, 0.18):
+        for dz in (-0.18, 0.18):
+            B.box(x + dx, 0.22, z + dz, 0.035, 0.45, 0.035, 'woodC')
+    bz = z - face * 0.19
+    for dx in (-0.18, 0.18):
+        B.box(x + dx, 0.72, bz, 0.035, 0.55, 0.035, 'woodC')
+    B.box(x, 0.9, bz, 0.4, 0.12, 0.03, 'woodC')
+    B.box(x, 0.66, bz, 0.4, 0.06, 0.03, 'woodC')
+
+
+def bbq_table(B, F, u, v, rng, ceil=4.0):
+    """a 병철이네-style BBQ table: wooden 4-seater with a round charcoal grill sunk in the middle (glowing coals,
+    steel mesh, pork belly sizzling), a telescoping silver duct with a bell hood, raw belly on white plates,
+    gyeran-jjim + doenjang in black ttukbaegi, naengmyeon in steel bowls, banchan, soju / cola / water bottles,
+    rice bowls, a tissue box, the side drawer with scissors + chopsticks, four wooden chairs"""
+    x, _, z = F(u, 0, v)
+    T = 0.74
+    B.box(x, T - 0.025, z, 1.5, 0.05, 0.9, 'woodM')
+    B.box(x, T - 0.1, z, 1.42, 0.1, 0.82, 'woodD')
+    for dx in (-0.66, 0.66):
+        for dz in (-0.36, 0.36):
+            B.box(x + dx, (T - 0.1) / 2, z + dz, 0.06, T - 0.1, 0.06, 'woodD')
+    # the drawer (scissors + chopsticks live here)
+    B.box(x + 0.5, T - 0.12, z + 0.455, 0.36, 0.09, 0.02, 'woodL')
+    B.box(x + 0.5, T - 0.12, z + 0.47, 0.1, 0.02, 0.02, 'steelT')
+    # the grill: steel bowl, coals, charcoal logs, the mesh, meat
+    B.cyl(x, T - 0.2, z, 0.31, 0.22, 'steelT', seg=20)
+    B.ring(x, T - 0.01, z, 0.3, 0.34, 0.02, 'steelT', seg=24)
+    hdisc(B, x, T - 0.06, z, 0.29, 'coalT')
+    for k in range(4):
+        B.box(x - 0.12 + k * 0.08, T - 0.03, z + (rng.random() - 0.5) * 0.1, 0.05, 0.04, 0.34, 'charcoal', yaw=rng.random() * 40 - 20)
+    hdisc(B, x, T + 0.02, z, 0.31, 'grateM', both=True)
+    for k in range(3):
+        hstrip(B, x - 0.1 + k * 0.1, T + 0.035, z, 0.36, 0.075, 90 + rng.random() * 12 - 6, ('bellyC', 'bellyR', 'bellyC')[k])
+    # hood + telescoping duct
+    B.cyl(x, 1.42, z, 0.29, 0.06, 'steelT', seg=20)
+    B.cyl(x, 1.48, z, 0.28, 0.22, 'steelT', seg=20, r_top=0.11)
+    B.cyl(x, 1.7, z, 0.085, 0.95, 'steelT', seg=12)
+    B.cyl(x, 2.62, z, 0.105, ceil - 2.62, 'steelT', seg=12)
+    B.box(x + 0.12, 1.85, z, 0.06, 0.03, 0.03, 'grate')
+    # food: two sides of the table
+    for sd in (-1, 1):
+        zz = z + sd * 0.3
+        B.cyl(x - 0.42, T, zz, 0.17, 0.02, 'plateW', seg=16)
+        for k in range(3):
+            hstrip(B, x - 0.42, T + 0.025 + k * 0.004, zz - 0.06 + k * 0.06, 0.28, 0.06, 0, 'bellyR')
+        B.cyl(x + 0.44, T, zz, 0.075, 0.08, 'ttuk', seg=12)
+        hdisc(B, x + 0.44, T + 0.081, zz, 0.065, 'eggY' if sd > 0 else 'stew', seg=12)
+        B.cyl(x + 0.2, T, zz - sd * 0.02, 0.11, 0.07, 'steelT', seg=14, r_top=0.12)
+        hdisc(B, x + 0.2, T + 0.065, zz - sd * 0.02, 0.105, 'noodle', seg=14)
+        B.cyl(x - 0.15, T, z + sd * 0.38, 0.06, 0.012, 'plateW', seg=10)
+        hdisc(B, x - 0.15, T + 0.014, z + sd * 0.38, 0.045, ('kimchi', 'sprout')[int(rng.random() * 2)], seg=10)
+        B.cyl(x + 0.62, T, z + sd * 0.12, 0.045, 0.05, 'steelT', seg=10)
+        B.box(x - 0.66, T + 0.01, z + sd * 0.12, 0.12, 0.02, 0.06, 'plateW')
+    for k, mm in enumerate(('soju', 'soju', 'cola', 'glassW')):
+        bx, bz = x - 0.6 + (k % 2) * 0.06, z - 0.05 + (k // 2) * 0.1
+        if rng.random() > 0.25:
+            B.cyl(bx, T, bz, 0.034, 0.17, mm, seg=8)
+            B.cyl(bx, T + 0.17, bz, 0.034, 0.06, mm, seg=8, r_top=0.014)
+    B.box(x + 0.66, T + 0.06, z - 0.32, 0.14, 0.12, 0.1, 'plateW')
+    # chairs on the long sides
+    for sd in (-1, 1):
+        for du in (-0.38, 0.38):
+            wood_chair(B, x + du, z + sd * 0.72, -sd)
+    B.collider(x - 0.75, 0, z - 0.45, x + 0.75, T + 0.02, z + 0.45)
+    GRILLS.append((round(x, 2), round(z, 2)))
+
+
+def plank_wall(B, F, pts, L, H):
+    kq(B, F, pts, 'planks', uv=((0, 0), (L / 1.0, 0), (L / 1.0, H / 1.0), (0, H / 1.0)))
+
+
 def restaurant(B, F, u0, w, d, rng):
     """한국식당 — the Korean BBQ restaurant: hanok front with a gabled entrance canopy and hanging lantern, a carved name
     board, taegeuk windows, flower pots; inside a wooden floor, wainscot, menu board, kitchen pass, six grill tables"""
@@ -1873,35 +2002,46 @@ def restaurant(B, F, u0, w, d, rng):
 
     def quad(pts, m):
         B.faces(B.a(m), [F(*p) for p in pts], [[0, 1, 2, 3], [3, 2, 1, 0]])
-    # inside shell
-    for (p, m) in (([(ua, 0, va), (ua, 0, vb), (ua, fh, vb), (ua, fh, va)], 'plasterB'), ([(ub, 0, va), (ub, 0, vb), (ub, fh, vb), (ub, fh, va)], 'plasterB'),
-                   ([(ua, 0, vb), (ub, 0, vb), (ub, fh, vb), (ua, fh, vb)], 'plasterB'),
-                   ([(ua, fh - 0.05, va), (ub, fh - 0.05, va), (ub, fh - 0.05, vb), (ua, fh - 0.05, vb)], 'woodM'),
-                   ([(ua, 0.05, va), (ub, 0.05, va), (ub, 0.05, vb), (ua, 0.05, vb)], 'woodL')):
-        quad(p, m)
-    for uu in (ua + 0.03, ub - 0.03):
-        lbox(B, F, uu, 0.55, (va + vb) / 2, 0.04, 1.0, vb - va, 'woodM')
-    lbox(B, F, uc, 0.55, vb - 0.03, w - 0.3, 1.0, 0.04, 'woodM')
+    # inside shell: warm wooden board walls, dark tile floor, wooden ceiling with beams
+    H = fh
+    plank_wall(B, F, [(ua, 0, va), (ua, 0, vb), (ua, H, vb), (ua, H, va)], vb - va, H)
+    plank_wall(B, F, [(ub, 0, vb), (ub, 0, va), (ub, H, va), (ub, H, vb)], vb - va, H)
+    plank_wall(B, F, [(ua, 0, vb), (ub, 0, vb), (ub, H, vb), (ua, H, vb)], ub - ua, H)
+    quad([(ua, H - 0.05, va), (ub, H - 0.05, va), (ub, H - 0.05, vb), (ua, H - 0.05, vb)], 'woodD')
+    kq(B, F, [(ua, 0.05, va), (ub, 0.05, va), (ub, 0.05, vb), (ua, 0.05, vb)], 'floorT', uv=((0, 0), ((ub - ua) / 2, 0), ((ub - ua) / 2, (vb - va) / 2), (0, (vb - va) / 2)))
     for k in range(int(w / 1.6) + 1):
-        lbox(B, F, ua + k * 1.6, fh - 0.2, (va + vb) / 2, 0.16, 0.24, vb - va, 'woodD')
-    # menu board + kitchen pass on the back wall
-    kq(B, F, [(uc - 2.6, 1.9, vb - 0.06), (uc + 0.4, 1.9, vb - 0.06), (uc + 0.4, 3.4, vb - 0.06), (uc - 2.6, 3.4, vb - 0.06)], 'menuB', both=False)
-    lbox(B, F, uc + 2.6, 1.1, vb - 0.4, 3.0, 1.1, 0.7, 'woodD')
-    lbox(B, F, uc + 2.6, 1.68, vb - 0.4, 3.1, 0.06, 0.8, 'steelT')
-    kq(B, F, [(uc + 1.3, 1.75, vb - 0.06), (uc + 3.9, 1.75, vb - 0.06), (uc + 3.9, 2.8, vb - 0.06), (uc + 1.3, 2.8, vb - 0.06)], 'changho',
-       uv=((0, 0), (3, 0), (3, 1.3), (0, 1.3)), both=False)
-    B.collider(*[min(F(uc + 1.05, 0, vb - 0.8)[i], F(uc + 4.15, 0, vb)[i]) if i != 1 else 0 for i in range(3)],
-               *[max(F(uc + 1.05, 0, vb - 0.8)[i], F(uc + 4.15, 0, vb)[i]) if i != 1 else 1.7 for i in range(3)])
-    # lanterns inside
-    for k in range(4):
-        x, y, z = F(ua + (k + 0.5) * (ub - ua) / 4, fh - 0.7, (va + vb) / 2 - 0.6)
-        B.cyl(x, y, z, 0.22, 0.4, 'chorongR' if k % 2 else 'lampG', seg=10)
-    # six grill tables in two rows
-    cols = [ua + (ub - ua) * t for t in (0.17, 0.45, 0.73)]
-    for cu in cols:
-        for cv in (va + 1.35, va + 3.25):
-            if cv + 0.9 < vb - 0.9 or cu < uc:
-                grill_table(B, F, cu, cv, rng)
+        lbox(B, F, ua + k * 1.6, H - 0.2, (va + vb) / 2, 0.16, 0.24, vb - va, 'woodD')
+    lbox(B, F, uc, 1.0, vb - 0.03, w - 0.3, 0.05, 0.04, 'woodD')
+    # menu board on the back wall (left), warm pendant lamps
+    kq(B, F, [(ua + 0.5, 2.0, vb - 0.06), (ua + 3.5, 2.0, vb - 0.06), (ua + 3.5, 3.5, vb - 0.06), (ua + 0.5, 3.5, vb - 0.06)], 'menuB', both=False)
+    for k in range(6):
+        x, y, z = F(ua + (k + 0.5) * (ub - ua) / 6, H - 0.9, (va + vb) / 2)
+        B.cyl(x, y + 0.3, z, 0.006, H - y - 0.35, 'grate', seg=4)
+        B.cyl(x, y, z, 0.18, 0.18, 'lampG', seg=12, r_top=0.06)
+    # the open kitchen / side-dish bar along the back right: counter, steel top, bowls, ladles hanging, a fire
+    k0, k1 = uc + 0.6, ub - 0.1
+    lbox(B, F, (k0 + k1) / 2, 0.5, vb - 0.45, k1 - k0, 1.0, 0.7, 'planksBox')
+    lbox(B, F, (k0 + k1) / 2, 1.03, vb - 0.45, k1 - k0 + 0.05, 0.06, 0.78, 'steelT')
+    lbox(B, F, (k0 + k1) / 2, 1.45, vb - 0.12, k1 - k0, 0.04, 0.3, 'plateW')
+    for k in range(int((k1 - k0) / 0.32)):
+        x, y, z = F(k0 + 0.2 + k * 0.32, 1.06, vb - 0.55)
+        B.cyl(x, y, z, 0.1, 0.05, 'plateW', seg=10)
+        hdisc(B, x, y + 0.055, z, 0.085, ('kimchi', 'sprout', 'eggY', 'greenV')[k % 4], seg=10)
+        x, y, z = F(k0 + 0.2 + k * 0.32, 1.48, vb - 0.12)
+        B.cyl(x, y, z, 0.06, 0.05, ('plateW', 'ttuk')[k % 2], seg=8)
+    for k in range(5):
+        x, y, z = F(k1 - 0.3 - k * 0.22, 2.2, vb - 0.07)
+        B.box(x, y, z, 0.02, 0.5, 0.02, 'steelT')
+        B.cyl(x, y - 0.32, z, 0.05, 0.03, ('steelT', 'woodL')[k % 2], seg=8)
+    x, y, z = F(k1 - 0.6, 1.06, vb - 0.3)
+    B.cyl(x, y, z, 0.12, 0.05, 'coal', seg=10)
+    B.collider(*[min(F(k0, 0, vb - 0.85)[i], F(k1, 0, vb)[i]) if i != 1 else 0 for i in range(3)],
+               *[max(F(k0, 0, vb - 0.85)[i], F(k1, 0, vb)[i]) if i != 1 else 1.1 for i in range(3)])
+    # six BBQ tables: four along the front windows (clear of the door), two at the back left
+    for cu in (ua + 1.35, ua + 3.65, ub - 3.65, ub - 1.35):
+        bbq_table(B, F, cu, va + 1.2, rng, ceil=H)
+    for cu in (ua + 1.35, ua + 3.65):
+        bbq_table(B, F, cu, va + 3.35, rng, ceil=H)
     # front: posts, plinth, taegeuk windows, the door
     for q in (u0 + 0.15, u0 + w - 0.15, uc - 0.9, uc + 0.9):
         lbox(B, F, q, fh / 2, 0.25, 0.3, fh, 0.3, 'kred')

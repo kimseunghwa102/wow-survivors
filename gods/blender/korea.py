@@ -192,3 +192,92 @@ def make_all(outdir):
         out[f'kneon{i}'] = sign_neon(p(f'kneon{i}.jpg'), s[:4], col, bg)
     out['ksignR'] = sign_wood(p('ksignR.jpg'), '한국식당', w=1024, h=300)
     return out
+
+
+def tex_planks(path, w=512, h=512):
+    """warm brown wall boards (vertical planks, varnished)"""
+    r = np.random.default_rng(7)
+    a = np.zeros((h, w, 3))
+    for k in range(8):
+        base = np.array((0.42, 0.24, 0.13)) * (0.8 + 0.35 * r.random())
+        x0, x1 = k * 64, k * 64 + 64
+        yy = np.arange(h)[:, None]
+        xx = np.arange(x0, x1)[None, :]
+        grain = 0.08 * np.sin(xx * 0.9 + np.sin(yy * 0.03 + k) * 6) + 0.05 * np.sin(yy * 0.2 + xx * 0.05)
+        a[:, x0:x1] = base[None, None, :] * (1 + grain[..., None])
+        a[:, x0:x0 + 3] *= 0.45
+    Image.fromarray(np.clip(a * 255, 0, 255).astype(np.uint8)).save(path, quality=90)
+    return path
+
+
+def tex_floor(path, n=512):
+    """dark grey stone floor tiles"""
+    r = np.random.default_rng(9)
+    a = np.zeros((n, n, 3))
+    for i in range(4):
+        for j in range(4):
+            v = 0.16 + 0.05 * r.random()
+            a[i * 128:(i + 1) * 128, j * 128:(j + 1) * 128] = (v, v * 0.98, v * 0.96)
+    a += r.random((n, n, 1)) * 0.03
+    a[::128, :] = 0.08
+    a[:, ::128] = 0.08
+    Image.fromarray(np.clip(a * 255, 0, 255).astype(np.uint8)).save(path, quality=90)
+    return path
+
+
+def tex_grate(path, n=512):
+    """a round steel grill mesh (alpha png): rim + crossing wires"""
+    im = Image.new('RGBA', (n, n), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    c = n / 2
+    for k in range(-12, 13):
+        x = c + k * 18
+        h = math.sqrt(max(0, (n * 0.46) ** 2 - (x - c) ** 2))
+        d.line([(x, c - h), (x, c + h)], fill=(190, 192, 196, 255), width=4)
+        d.line([(c - h, x), (c + h, x)], fill=(170, 172, 176, 255), width=4)
+    d.ellipse([c - n * 0.47, c - n * 0.47, c + n * 0.47, c + n * 0.47], outline=(210, 212, 216, 255), width=14)
+    im.save(path)
+    return path
+
+
+def tex_belly(path, cooked=0, w=512, h=128):
+    """one long strip of pork belly seen from above: lean / fat bands along the strip; cooked = browned + grill marks"""
+    y = np.arange(h)[:, None].repeat(w, 1).astype(float)
+    x = np.arange(w)[None, :].repeat(h, 0).astype(float)
+    t = y / h
+    band = ((np.sin(t * math.pi * 5 + np.sin(x / 70) * 0.8) > 0.2)).astype(float)
+    if cooked:
+        lean, fat = np.array((0.50, 0.27, 0.13)), np.array((0.88, 0.66, 0.36))
+    else:
+        lean, fat = np.array((0.82, 0.36, 0.38)), np.array((0.98, 0.88, 0.84))
+    c = lean * (1 - band[..., None]) + fat * band[..., None]
+    if cooked:
+        c = c * (1 - ((x % 56) < 7)[..., None] * 0.55)
+    edge = np.minimum(t, 1 - t)
+    c = c * np.clip(edge * 10, 0.6, 1)[..., None]
+    Image.fromarray(np.clip(c * 255, 0, 255).astype(np.uint8)).save(path, quality=90)
+    return path
+
+
+def tex_coal(path, n=256):
+    """glowing charcoal seen from above: orange-hot cracks between dark lumps"""
+    r = np.random.default_rng(5)
+    pts = r.random((40, 2)) * n
+    yy, xx = np.mgrid[0:n, 0:n]
+    d1 = np.full((n, n), 1e9)
+    d2 = np.full((n, n), 1e9)
+    for p in pts:
+        d = (xx - p[0]) ** 2 + (yy - p[1]) ** 2
+        d2 = np.where(d < d1, d1, np.minimum(d2, d))
+        d1 = np.minimum(d1, d)
+    crack = np.clip(1 - (np.sqrt(d2) - np.sqrt(d1)) / 6, 0, 1)
+    c = np.array((0.12, 0.08, 0.06)) * (1 - crack[..., None]) + np.array((1.0, 0.45, 0.08)) * crack[..., None]
+    Image.fromarray(np.clip(c * 255, 0, 255).astype(np.uint8)).save(path, quality=90)
+    return path
+
+
+def make_resto(outdir):
+    import os
+    p = lambda n: os.path.join(outdir, n)
+    return {'planks': tex_planks(p('planks.jpg')), 'floorT': tex_floor(p('floorT.jpg')), 'grateM': tex_grate(p('grate.png')),
+            'bellyR': tex_belly(p('belly_r.jpg')), 'bellyC': tex_belly(p('belly_c.jpg'), 1), 'coalT': tex_coal(p('coal.jpg'))}
