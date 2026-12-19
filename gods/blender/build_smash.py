@@ -2111,6 +2111,8 @@ def build_town(M, P):
                 bk = F(u + L.RESTO[2] / 2, 0, depth + 1.0)
                 CASTLE_BEHIND[0] = L.edge_dist(bk[0], bk[2]) < 1.6
                 restaurant(P.at(mid[0], mid[2]), F, u + 0.05, L.RESTO[2] - 0.1, depth, rng)
+                # fill the notch between the lower neighbour roof and the restaurant's side wall (no wedge spot)
+                lcol(P.at(mid[0], mid[2]), F, u - 0.9, u + 0.3, 4.0, 8.6, -0.8, depth + (1.85 if CASTLE_BEHIND[0] else 0.2))
                 u += L.RESTO[2]
                 continue
             w = 4.0 + rng.random() * 2.0

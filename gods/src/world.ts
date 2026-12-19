@@ -41,7 +41,7 @@ export function refreshTexts() {
 }
 
 export function buildWorld() {
-  SkyboxTime.createOrReplace(engine.RootEntity, { fixedTime: 43200 })
+  SkyboxTime.createOrReplace(engine.RootEntity, { fixedTime: 72000 })
   const plaza = ent(undefined, V(0, 0, 0))
   GltfContainer.create(plaza, { src: 'models/plaza.glb', visibleMeshesCollisionMask: 0, invisibleMeshesCollisionMask: PHYS })
   const castle = ent(undefined, V(0, 0, 0))

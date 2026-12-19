@@ -3,7 +3,7 @@
   "runtimeVersion": "7",
   "display": {
     "title": "WOW Building Breaker",
-    "description": "WOW BUILDING BREAKER (닌자 건물부수기) — buildings fall from the sky onto a Japanese castle town. Jump, slash the bottom floor, guard to throw them back up. 25 crazy weapons from a frying pan to the Blazing Dragon Tail, ninja duels outside the ring, parkour up the castle walls.",
+    "description": "WOW BUILDING BREAKER — buildings fall from the sky onto a neon-lit Seoul night alley (Euljiro-style hanok shops). Jump, slash the bottom floor, guard to push it back up. 25 crazy weapons, ninja duels, wall parkour, and a real Korean BBQ restaurant.",
     "navmapThumbnail": "images/thumbnail.jpg"
   },
   "owner": "",
@@ -15,10 +15,10 @@
   "tags": [
     "game",
     "action",
-    "ninja",
-    "japan",
     "pvp",
-    "parkour"
+    "parkour",
+    "korea",
+    "bbq"
   ],
   "scene": {
     "parcels": [
